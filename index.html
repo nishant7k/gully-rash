@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Gully Rash</title>
-<meta name="claude:search" content="Gully Rash is a 3D motorbike racing and brawling game in the spirit of Road Rash, set on Indian city streets. You race seven rival delivery riders through traffic, punch, kick, swing a cricket bat, throw chappals and sutli bombs, steal the parcel and dodge the cop. Low-poly Jaipur, Mumbai, Kolkata and Delhi routes run past famous landmarks, with keyboard and touch controls.">
+<meta name="claude:search" content="Gully Rash is a 3D motorbike racing and brawling game in the spirit of Road Rash, set on Indian city streets. You race seven rival delivery riders through traffic, punch, kick, swing a cricket bat, throw chappals and sutli bombs, steal the parcel and dodge the cop. Low-poly Jaipur, Mumbai, Kolkata and Delhi routes run past famous landmarks by day or night, with keyboard and touch controls.">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <link rel="stylesheet" href="css/style.css">
 </head>
@@ -33,12 +33,12 @@
     <div id="stats"></div>
   </section>
   <section id="routes" aria-label="Route"></section>
-  <div class="go"><button id="start" class="big">Start race</button><span>Wallet <b id="wallet"></b></span><button id="howBtn" class="link">Controls</button><button id="muteBtn" class="link">Sound on</button></div>
+  <div class="go"><button id="start" class="big">Start race</button><div id="when" role="group" aria-label="Time of day"><button id="dayBtn">Day</button><button id="nightBtn">Night</button></div><span>Wallet <b id="wallet"></b></span><button id="howBtn" class="link">Controls</button><button id="muteBtn" class="link">Sound on</button></div>
 </main>
 
 <div id="pause" class="sheet" hidden><div><h2>Paused</h2><button id="resume" class="big">Resume</button><button id="restart" class="alt">Restart race</button><button id="quit" class="alt">Back to garage</button></div></div>
 <div id="how" class="sheet" hidden><div class="wide"><h2>Controls</h2>
-  <dl><dt>W / ↑</dt><dd>Accelerate</dd><dt>S / ↓</dt><dd>Brake</dd><dt>A D / ← →</dt><dd>Steer</dd><dt>Space</dt><dd>Punch, or swing the bat. After a crash, mash it to get up faster</dd><dt>K</dt><dd>Kick: shoves a rider sideways, into traffic if you time it</dd><dt>E</dt><dd>Throw a chappal or sutli bomb</dd><dt>Shift</dt><dd>Nitro: charged by chai, near misses, slipstreams and landed hits</dd><dt>V · M · P</dt><dd>Camera, sound, pause</dd></dl>
+  <dl><dt>W / ↑</dt><dd>Accelerate</dd><dt>S / ↓</dt><dd>Brake</dd><dt>A D / ← →</dt><dd>Steer</dd><dt>Space</dt><dd>Punch, or swing the bat. After a crash, mash it to get up faster</dd><dt>K</dt><dd>Kick: shoves a rider sideways, into traffic if you time it</dd><dt>E</dt><dd>Throw a chappal or sutli bomb</dd><dt>Shift</dt><dd>Nitro: charged by chai, near misses, slipstreams and landed hits</dd><dt>V · M · P</dt><dd>Camera, sound, pause</dd><dt>N</dt><dd>Day or night, in the garage</dd></dl>
   <p>Finish with the parcel for ₹500 extra. Knock its holder off, or keep hitting, to take it. If the cop catches you slow or off your bike, the race is over.</p><button id="howClose" class="big">Got it</button></div></div>
 <div id="result" class="sheet" hidden><div class="wide"><h2 id="resTitle"></h2><div class="cols"><ol id="board"></ol><div id="bill"></div></div><button id="again" class="big">Race again</button><button id="garage" class="alt">Garage</button></div></div>
 <div id="load"><b>Gully Rash</b><i class="bar"><i id="loadBar"></i></i><span id="loadMsg">Building the city</span></div>

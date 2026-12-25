@@ -80,6 +80,18 @@ const ROUTES = [
     lines: { hit: ['Enna da idhu?!', 'Dei! Po da!'], pass: ['Konjam side kudunga!', 'Whistle podu!'] } }
 ];
 
+/* The other half of the day for each city. Kolkata and Hyderabad are night cities by default; the rest are day cities. */
+const OTHER_TIME = {
+  bazaar: { night: true, sky: [0x10123a, 0x7a3f60], fog: 0x43304e, fogNear: 100, fogFar: 440, sun: 0xb9c4ff, sunI: 1.1, hemi: [0x9a90d8, 0x7a4a48, 2.1], ground: 0x6a5048 },
+  marine: { night: true, sky: [0x0a1236, 0x34508a], fog: 0x263763, fogNear: 110, fogFar: 520, sun: 0xb4c8ff, sunI: 1.2, hemi: [0x8a9ce0, 0x4a4460, 2.1], ground: 0x5f5560, water: 0x14264e },
+  monsoon: { night: false, sky: [0x6f8296, 0xc3cdd0], fog: 0xb4c0c4, fogNear: 90, fogFar: 410, sun: 0xe8eef2, sunI: 1.4, hemi: [0xdfe8f0, 0x8a9080, 2.8], ground: 0x5f8a52, water: 0x7d8a72 },
+  delhi: { night: true, sky: [0x141a33, 0x625c62], fog: 0x4c4850, fogNear: 60, fogFar: 340, sun: 0xc8d0f0, sunI: 1, hemi: [0x9a9cc8, 0x5a5048, 2.1], ground: 0x3a4c32 },
+  bengaluru: { night: true, sky: [0x101a3c, 0x455694], fog: 0x323e6a, fogNear: 100, fogFar: 430, sun: 0xb8c8ff, sunI: 1.2, hemi: [0x8fa0e0, 0x3f5248, 2.1], ground: 0x32503a },
+  hyderabad: { night: false, sky: [0x3f8fd0, 0xe6eef0], fog: 0xe2dcc8, fogNear: 110, fogFar: 460, sun: 0xfff0d0, sunI: 2.6, hemi: [0xe8f0ff, 0xc0a07a, 2.7], sunDir: [-.5, .8, -.3], ground: 0xb59a6c, water: 0x4f9aa8 },
+  chennai: { night: true, sky: [0x0c1a40, 0x2f7390], fog: 0x274e66, fogNear: 120, fogFar: 540, sun: 0xc0d8ff, sunI: 1.2, hemi: [0x8ab0e0, 0x5a4c50, 2.1], ground: 0x6f6054, water: 0x12405a }
+};
+const atTime = (city, night) => night === city.night ? city : { ...city, ...OTHER_TIME[city.id] };
+
 /* What people shout, in speech bubbles */
 const LINES = {
   hit: ['Le beta!', 'Kaisa laga?', 'Aur chahiye?'],

@@ -23,6 +23,8 @@ function initMaterials() {
   MAT.solid = new THREE.MeshLambertMaterial({ vertexColors: true });
   MAT.paint = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 70, specular: 0x555555 });
   MAT.glow = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  MAT.flood = new THREE.MeshLambertMaterial({ vertexColors: true }); // landmarks after dark: warm floodlight on top of the moonlight
+  MAT.flood.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vColor.rgb * vec3(.62, .46, .27);'); };
   MAT.sign = new THREE.MeshLambertMaterial({ map: atlas });
   MAT.neon = new THREE.MeshBasicMaterial({ map: atlas });
   MAT.pool = new THREE.MeshBasicMaterial({ map: pool, vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, opacity: .42, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });

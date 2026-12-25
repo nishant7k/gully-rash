@@ -29,7 +29,7 @@ label,#stats div{font-size:14px;display:block}
 #routes button[aria-pressed=true]{background:var(--cream);color:var(--ink)}
 .go{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}
 .big{background:var(--red);color:#fff;font-size:22px;padding:13px 30px;border-radius:10px;box-shadow:0 5px 0 #7d0d0a;min-height:52px}.big:active{transform:translateY(4px);box-shadow:0 1px 0 #7d0d0a}
-.go .big{flex:1 0 100%}.link{text-decoration:underline;text-underline-offset:3px;min-height:44px}
+.go .big{flex:1 1 200px}#when{display:flex;flex:none;background:#0007;border-radius:10px;padding:4px}#when button{min-height:44px;padding:0 16px;border-radius:7px;font-weight:700}#when [aria-pressed=true]{background:var(--sun);color:var(--ink)}#when #nightBtn[aria-pressed=true]{background:#5b6ee0;color:#fff}.link{text-decoration:underline;text-underline-offset:3px;min-height:44px}
 .alt{min-height:48px;padding:8px 22px;border:2px solid #fff6;border-radius:10px;font-weight:700}
 
 /* sheets */

@@ -96,7 +96,7 @@ class World {
   /* Streets open up on the approach to a landmark so you can see it coming. */
   inGap(s, side) { return this.marks.some(m => m.def && !m.def.over && m.side === side && s > m.s - m.def.gap && s < m.s + 45); }
   chunk(s0) {
-    const tr = this.track, R = this.route, rnd = this.rnd, s1 = s0 + CHUNK, g = new THREE.Group(), b = new Builder(), glow = new Builder(), sign = new Builder(), pool = new Builder();
+    const tr = this.track, R = this.route, rnd = this.rnd, s1 = s0 + CHUNK, g = new THREE.Group(), b = new Builder(), lm = new Builder(), glow = new Builder(), sign = new Builder(), pool = new Builder();
     const add = (geo, mat, cast, rec) => { const m = new THREE.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = rec; g.add(m); };
     const road = strip(tr, s0, s1, [[-8, 0, 0xffffff], [8, 0, 0xffffff]], 24); add(road, this.roadMat, false, true);
     const G = R.ground, K = 0xd9d2c4, K2 = R.night ? 0x6d6880 : 0xb9ad9c, coastR = R.coast, onB = this.onBridge(s0 + 50);
@@ -138,10 +138,11 @@ class World {
     }
     for (const s of this.bumps) if (s >= s0 && s < s1) { for (let i = 0; i < 16; i++) { b.at(tr.matrix(s, -7.5 + i)); b.add(GEO.cyl, 0, 0, 0, .26, 1, 1.5, i % 2 ? 0xffc21a : 0x26262a, 0, 0, Math.PI / 2); } }
     for (const r of this.ramps) if (r.s >= s0 && r.s < s1) { b.at(tr.matrix(r.s, r.x)); b.box(0, .42, 0, 2.6, .1, 5, 0xc08a4d, -.2); for (const x of [-1.1, 0, 1.1]) b.box(x, .48, 0, .12, .1, 5, 0x8a5a2e, -.2); for (let i = 0; i < 4; i++) b.box(0, .5 + (i - 1.5) * .2, (i - 1.5) * 1.05, 2, .06, .3, i % 2 ? 0xe2231a : 0xffc21a, -.2); b.box(0, .4, 2.3, 2.4, .8, .1, 0x8a5a2e); }
-    if (onB) BRIDGES[R.bridge[2]](b, glow, tr, R.bridge, s0);
-    for (const m of this.marks) if (m.def && m.s >= s0 && m.s < s1) { const M = tr.matrix(m.s, m.def.over ? 0 : m.side * m.def.off, 0, m.def.over ? 0 : -m.side * .72); if (m.def.k) M.scale(new THREE.Vector3(m.def.k, m.def.k, m.def.k)); b.at(M); glow.at(M); sign.at(M); m.def.build(b, glow, null, sign, M); }
+    if (onB) BRIDGES[R.bridge[2]](lm, glow, tr, R.bridge, s0);
+    for (const m of this.marks) if (m.def && m.s >= s0 && m.s < s1) { const M = tr.matrix(m.s, m.def.over ? 0 : m.side * m.def.off, 0, m.def.over ? 0 : -m.side * .72); if (m.def.k) M.scale(new THREE.Vector3(m.def.k, m.def.k, m.def.k)); lm.at(M); glow.at(M); sign.at(M); m.def.build(lm, glow, null, sign, M); }
     for (const o of this.boards) if (o.s >= s0 && o.s < s1) { const M = tr.matrix(o.s, 0); b.at(M); sign.at(M); for (const x of [-11.3, 11.3]) b.cyl(x, 4.6, .3, .3, 9.4, .3, 0x8f979c); b.box(0, 9.2, .3, 22.8, .28, .28, 0x8f979c); b.box(-4, 7.6, .2, 8.4, 4.2, .15, 0xf4f4f0); sign.add(GEO.quad, -4, 7.6, .1, 8.1, 3.95, 1, 0xffffff, 0, Math.PI, 0, signUV(o.uv)); }
     for (const [s, uv] of [[4, 31], [R.len, 30]]) if (s >= s0 && s < s1) this.gate(b, glow, sign, s, uv);
+    if (!lm.empty) add(lm.compact(), R.night ? MAT.flood : MAT.solid, true, true);
     if (!b.empty) add(b.compact(), MAT.solid, true, true);
     if (!glow.empty) add(glow.compact(), MAT.glow, false, false);
     if (!sign.empty) add(sign.compact(true), R.night ? MAT.neon : MAT.sign, false, false);
@@ -165,9 +166,9 @@ class World {
     // Upper floors
     for (let k = 1; k < floors; k++) { const y = k * fh + 1.9;
       if (k > 1) b.box(f + .05, k * fh + .35, 0, .25, .16, w, trim);
-      for (let i = 0; i < cols; i++) { const z = (i + .5) * cw - w / 2, lit = night && rnd() < .55;
+      for (let i = 0; i < cols; i++) { const z = (i + .5) * cw - w / 2, on = rnd() < .55, lit = night && on;
         if (k === 1 && y < 5.2) { /* sits above the sign board */ }
-        b.box(f + .03, y + .1, z, .1, 1.6, 1.3, trim); (lit ? glow : b).box(f + .07, y + .1, z, .1, 1.35, 1.05, lit ? rnd.pick([0xffc768, 0xffa94d, 0x9fd8ff]) : 0x33505e); b.box(f + .12, y + .1, z, .06, 1.35, .06, trim);
+        b.box(f + .03, y + .1, z, .1, 1.6, 1.3, trim); (lit ? glow : b).box(f + .07, y + .1, z, .1, 1.35, 1.05, lit ? [0xffc768, 0xffa94d, 0x9fd8ff][(i + k) % 3] : 0x33505e); b.box(f + .12, y + .1, z, .06, 1.35, .06, trim);
         b.box(f + .35, y + 1.05, z, .7, .08, 1.6, accent, 0, 0, -.15);
         if (style < .5 && k > 1) { b.box(f + .5, y - .95, z, 1, .1, 1.9, trim); b.box(f + .98, y - .45, z, .05, .08, 1.9, accent); for (let q = -2; q <= 2; q++) b.box(f + .98, y - .7, z + q * .44, .04, .5, .04, accent); if (rnd() < .4) for (let q = 0; q < 3; q++) b.box(f + 1.02, y - .75, z - .5 + q * .5, .03, .6, .4, rnd.pick(LOUD)); }
         else if (rnd() < .25) b.box(f + .3, y - .95, z, .5, .5, .8, 0xe6e6e2).cyl(f + .56, y - .95, z, .4, .04, .4, 0x333333, 0, 0, Math.PI / 2);
