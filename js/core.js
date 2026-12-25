@@ -18,18 +18,6 @@ function makeRng(seed) { // mulberry32
    Riders and traffic keep left, so our lanes are at negative x. */
 const ROAD = { half: 8, edge: 10.6, lanes: [-6, -2, 2, 6] };
 
-const ROUTES = [
-  { id: 'bazaar', name: 'Bazaar Dash', blurb: 'Midday market, tight bends', len: 3600, seed: 11,
-    bend: [[.5, 430, 0], [.28, 230, 1.3]], hill: [[4, 520, 0], [1.6, 240, 2]],
-    sky: [0x2f8fd6, 0xbfe3f2], fog: 0xcfe4ea, fogNear: 90, fogFar: 430, sun: 0xfff0d2, sunI: 2.6, hemi: [0xcfe8ff, 0xb99c78, 2.7], sunDir: [-.55, .8, .35], ground: 0xb08d62, night: false, coast: false, traffic: 24 },
-  { id: 'marine', name: 'Marine Run', blurb: 'Sunset coast, flat out', len: 4200, seed: 29,
-    bend: [[.55, 760, .5], [.2, 330, 2]], hill: [[2.5, 700, 1], [1, 300, 0]],
-    sky: [0x5a4fa0, 0xffa566], fog: 0xf5a877, fogNear: 120, fogFar: 520, sun: 0xffb46b, sunI: 2.7, hemi: [0xffc7a8, 0x94708a, 2.5], sunDir: [.75, .33, .75], ground: 0xc79a6a, night: false, coast: true, traffic: 24 },
-  { id: 'monsoon', name: 'Monsoon Night', blurb: 'Rain, neon and big hills', len: 4600, seed: 47,
-    bend: [[.55, 520, 1], [.25, 260, .4]], hill: [[7, 560, 0], [2.4, 270, 1]],
-    sky: [0x0b1030, 0x40336e], fog: 0x2a2752, fogNear: 60, fogFar: 330, sun: 0x9fb4ff, sunI: 1.1, hemi: [0x7f86d8, 0x4a3a62, 2], sunDir: [-.4, .8, -.3], ground: 0x3a3548, night: true, coast: false, traffic: 26 }
-];
-
 class Track {
   constructor(route) {
     this.route = route; this.len = route.len; this.step = 2; this.s0 = -160;
@@ -110,6 +98,16 @@ class Builder {
     return this.add(geo, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, r * 2, l, r * 2, color, e.x, e.y, e.z);
   }
   get empty() { return !this.i.length; }
+  /* Same mesh in about half the memory, for the thousands of shapes that make up a street. */
+  compact(uv) {
+    const g = new THREE.BufferGeometry(), n = this.p.length / 3, N = new Int8Array(n * 4), C = new Uint16Array(n * 4);
+    for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) { N[i * 4 + k] = Math.round(this.n[i * 3 + k] * 127); C[i * 4 + k] = Math.round(clamp(this.c[i * 3 + k], 0, 1) * 65535); } C[i * 4 + 3] = 65535; }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 4, true)); g.setAttribute('color', new THREE.BufferAttribute(C, 4, true));
+    if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
+    g.setIndex(this.i); g.computeBoundingSphere();
+    const free = function () { this.array = null; }; for (const k in g.attributes) g.attributes[k].onUpload(free); // the GPU has its own copy
+    return g;
+  }
   geometry() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));

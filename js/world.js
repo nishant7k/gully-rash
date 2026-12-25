@@ -1,7 +1,6 @@
 /* Builds a route: road, footpaths, buildings, street furniture, sky and rain. */
 'use strict';
 const CHUNK = 100;
-const WALLS = [0xf2a7b5, 0x5fc4bd, 0xf7c552, 0xf3e3c2, 0xb9a2dd, 0xee8a5a, 0x8fc97e, 0x78b4e6, 0xe86f6f, 0xe9d3b0];
 const LOUD = [0xe2231a, 0xffc21a, 0x0c7c74, 0xf26b1d, 0xa3175e, 0x1f4fd1];
 
 function strip(tr, s0, s1, bands, uvLen) { // bands: [x, y, color] from left to right
@@ -24,8 +23,10 @@ class World {
     const R = this.route = route, tr = this.track = new Track(route), g = this.group = new THREE.Group(), rnd = this.rnd = makeRng(route.seed);
     this.scene.add(g); this.chunks = []; this.bumps = []; this.ramps = [];
     this.scene.fog = new THREE.Fog(R.fog, R.fogNear, R.fogFar); this.scene.background = new THREE.Color(R.fog);
-    this.sky(R);
-    for (let s = 420; s < R.len - 200; s += rnd.range(260, 420)) { if (rnd() < .5) this.bumps.push(s); else this.ramps.push({ s, x: rnd.pick([-6, -4, -2, 4]) }); }
+    paintSigns(R); this.sky(R);
+    this.marks = R.marks.map(([type, f, side, name]) => ({ type, s: Math.round(f * R.len), side, name, def: LANDMARKS[type] }));
+    this.boards = R.boards.map((_, i) => ({ s: R.len * (.05 + i * .163) + 60, uv: 32 + i })).filter(o => !this.onBridge(o.s, 70) && !this.marks.some(m => m.def && m.def.over && Math.abs(m.s - o.s) < 90));
+    for (let s = 420; s < R.len - 200; s += rnd.range(480, 760)) this.ramps.push({ s, x: rnd.pick([-6, -4, -2]) }); // ramps only: speed breakers killed the flow
     this.roadMat = this.makeRoad(R);
     const from = -100, to = R.len + 500, total = (to - from) / CHUNK;
     let t0 = performance.now();
@@ -79,63 +80,76 @@ class World {
     tex.wrapS = THREE.RepeatWrapping; tex.repeat.x = 2;
     const ring = new THREE.Mesh(new THREE.CylinderGeometry(700, 700, 130, 48, 1, true), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.BackSide, fog: false, depthWrite: false }));
     ring.position.y = 55; ring.userData.own = true; ring.renderOrder = -9; ring.frustumCulled = false; this.far.add(ring);
-    if (R.coast) {
-      const sea = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1800), new THREE.MeshPhongMaterial({ color: 0x2f7fa0, specular: 0xffb070, shininess: 60 }));
+    if (R.water) {
+      const sea = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1800), new THREE.MeshPhongMaterial({ color: R.water, specular: R.night ? 0x5a64b0 : 0xffb070, shininess: 60 }));
       sea.rotation.x = -Math.PI / 2; sea.userData.own = true; sea.position.y = -5; this.group.add(sea); this.sea = sea;
     } else this.sea = null;
     this.rain = null;
-    if (R.night) {
+    if (R.rain) {
       const p = []; for (let i = 0; i < 900; i++) { const x = rnd.range(-18, 18), y = rnd() * 16, z = rnd.range(-18, 18); p.push(x, y, z, x, y + .55, z); }
       const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); rg.setAttribute('id', new THREE.Float32BufferAttribute(p.filter((_, i) => i % 6 === 1).flatMap(v => [v, v]), 1));
       const rm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: { value: 0 } }, vertexShader: 'attribute float id;uniform float t;void main(){vec3 p=position;p.y+=mod(id-t*24.,16.)-id-8.;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}', fragmentShader: 'void main(){gl_FragColor=vec4(.75,.82,1.,.32);}' });
       this.rain = new THREE.LineSegments(rg, rm); this.rain.userData.own = true; this.rain.frustumCulled = false; this.group.add(this.rain);
     }
   }
+  onBridge(s, pad = 0) { const b = this.route.bridge; return !!b && s > b[0] - pad && s < b[1] + pad; }
+  /* Streets open up on the approach to a landmark so you can see it coming. */
+  inGap(s, side) { return this.marks.some(m => m.def && !m.def.over && m.side === side && s > m.s - m.def.gap && s < m.s + 45); }
   chunk(s0) {
     const tr = this.track, R = this.route, rnd = this.rnd, s1 = s0 + CHUNK, g = new THREE.Group(), b = new Builder(), glow = new Builder(), sign = new Builder(), pool = new Builder();
     const add = (geo, mat, cast, rec) => { const m = new THREE.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = rec; g.add(m); };
     const road = strip(tr, s0, s1, [[-8, 0, 0xffffff], [8, 0, 0xffffff]], 24); add(road, this.roadMat, false, true);
-    const G = R.ground, K = 0xd9d2c4, K2 = R.night ? 0x6d6880 : 0xb9ad9c, coastR = R.coast;
+    const G = R.ground, K = 0xd9d2c4, K2 = R.night ? 0x6d6880 : 0xb9ad9c, coastR = R.coast, onB = this.onBridge(s0 + 50);
+    const deck = k => [[8, -.05, K], [8, .16, K], [8.2, .16, K], [8.25, .16, K2], [12.4, .16, K2], [12.45, -1.6, K2], [11, -1.7, 0x555555]].map(p => [p[0] * k, p[1], p[2]]);
+    if (onB) { add(strip(tr, s0, s1, deck(1), 8), MAT.solid, false, true); add(strip(tr, s0, s1, deck(-1).reverse(), 8), MAT.solid, false, true); } else
     add(strip(tr, s0, s1, [[-95, -.6, G], [-14, .1, G], [-11.6, .16, K2], [-8.25, .16, K2], [-8.2, .16, K], [-8, .16, K], [-8, -.05, K]], 8), MAT.solid, false, true);
-    add(strip(tr, s0, s1, coastR ? [[8, -.05, K], [8, .16, K], [8.2, .16, K], [8.25, .16, K2], [12, .16, K2], [12.05, -.8, 0xe8c48e], [24, -3.6, 0xe8c48e], [40, -6, 0xc9a06c]] : [[8, -.05, K], [8, .16, K], [8.2, .16, K], [8.25, .16, K2], [11.6, .16, K2], [14, .1, G], [95, -.6, G]], 8), MAT.solid, false, true);
+    if (!onB) add(strip(tr, s0, s1, coastR ? [[8, -.05, K], [8, .16, K], [8.2, .16, K], [8.25, .16, K2], [12, .16, K2], [12.05, -.8, 0xe8c48e], [24, -3.6, 0xe8c48e], [40, -6, 0xc9a06c]] : [[8, -.05, K], [8, .16, K], [8.2, .16, K], [8.25, .16, K2], [11.6, .16, K2], [14, .1, G], [95, -.6, G]], 8), MAT.solid, false, true);
     // Buildings
-    for (const side of coastR ? [-1] : [-1, 1]) for (let s = s0 + 1; s < s1 - 6;) {
+    for (const side of onB ? [] : coastR ? [-1] : [-1, 1]) for (let s = s0 + 1; s < s1 - 6;) {
       const w = Math.min(rnd.range(9, 17), s1 - s), kind = rnd();
-      if (kind < .1) { this.tree(b, s + w / 2, side * rnd.range(15, 19), rnd.range(1.1, 1.6)); }
+      if (this.inGap(s, side) || this.inGap(s + w, side) || this.marks.some(m => m.def && m.def.over && Math.abs(m.s - s - w / 2) < w / 2 + (m.type === 'metro' ? 7 : 5))) { s += 4; continue; }
+      if (kind < (R.trees || .1)) { this.tree(b, s + w / 2, side * rnd.range(15, 19), rnd.range(1.1, 1.6)); }
       else this.building(b, glow, sign, s + w / 2, side, w - .5);
       s += w;
     }
     // Footpath furniture
     for (let s = s0 + 5; s < s1; s += 25) for (const side of [-1, 1]) {
       if (((s / 25 | 0) + (side > 0 ? 1 : 0)) % 2 === 0) this.lamp(b, glow, pool, s, side);
+      if (onB) continue;
+      if (this.inGap(s, side)) { if (rnd() < .5) this.people(b, s + rnd.range(2, 14), side); continue; }
       if (coastR && side > 0) { if (rnd() < .75) this.palm(b, s + 8, 11.6 + rnd() * 6, rnd.range(.9, 1.3)); }
       else if (rnd() < .3) this.tree(b, s + 12, side * 12.3, rnd.range(.7, 1));
       const k = rnd(), M = tr.matrix(s + rnd.range(3, 9), side * 12, .16, side > 0 ? 0 : Math.PI);
       if (k < .4) this.people(b, s + rnd.range(2, 14), side);
       else if (k < .55) this.stall(b, sign, M);
+      else if (R.id === 'bazaar' && k < .8) { b.at(tr.matrix(s + 8, side * 12.9, .16, side * rnd.range(.6, 1.4))); camel(b, rnd); }
       else if (k < .7) { b.at(M); for (let i = 0; i < 3; i++) { const c = rnd.pick(LOUD); b.box(0, .55, i * .8, 1.2, .35, .3, c).ball(.5, .8, i * .8, .3, .5, .3, c).box(-.3, .78, i * .8, .7, .12, .26, 0x222222).cyl(.6, .25, i * .8, .5, .12, .5, 0x151517, Math.PI / 2).cyl(-.6, .25, i * .8, .5, .12, .5, 0x151517, Math.PI / 2); } }
     }
-    if (coastR) { for (let s = s0 + 2; s < s1; s += 4) { b.at(tr.matrix(s, 11.9)); b.box(0, .5, 0, .35, .75, 3.7, 0xf3e9d8).box(0, .92, 0, .48, .12, 4, 0xe26a4a); } }
+    for (const x of onB ? [-11.9, 11.9] : coastR ? [11.9] : []) { for (let s = s0 + 2; s < s1; s += 4) { const g = tr.at(s).g; b.at(tr.matrix(s, x).multiply(new THREE.Matrix4().makeRotationX(-Math.atan(g)))); b.box(0, .5, 0, .35, .75, 3.7, 0xf3e9d8).box(0, .92, 0, .48, .12, 4, 0xe26a4a); } }
     // Overhead wires on the left, bunting across the road
-    if (!coastR) for (let s = s0 + 10; s < s1; s += 45) {
+    if (!coastR && !onB) for (let s = s0 + 10; s < s1; s += 45) {
+      if (this.inGap(s + 45, -1) || this.inGap(s, -1)) continue;
       b.at(tr.matrix(s, -11.3)); b.cyl(0, 4, 0, .22, 8, .22, 0x8f8a80).box(0, 7.3, 0, 1.6, .12, .12, 0x6a5a48);
       for (const o of [-.6, .6]) { let a = null; for (let i = 0; i <= 5; i++) { const q = tr.at(s + i * 9, -11.3 + o), p = [q.x, q.y + 7.4 - Math.sin(i / 5 * Math.PI) * .8, q.z]; if (a) b.at(null).rod(a, p, .025, 0x222222); a = p; } }
     }
-    if (rnd() < .7 && s0 > 0) for (let n = 0; n < 3; n++) {
+    if (rnd() < .6 && s0 > 0 && !onB && !this.marks.some(m => s0 + 40 > m.s - 190 && s0 < m.s + 20)) for (let n = 0; n < 3; n++) {
       const s = s0 + 20 + n * 7; b.at(tr.matrix(s, 0)); glow.at(b.base);
       for (let i = 0; i <= 24; i++) { const x = -11.5 + i * .96, y = 6.9 - Math.sin(i / 24 * Math.PI) * 1.2; if (R.night) glow.box(x, y - .12, 0, .16, .2, .16, LOUD[(i + n) % 6]); else b.add(GEO.cone, x, y - .25, 0, .62, .55, .04, LOUD[(i + n) % 6], Math.PI); if (i < 24) b.box(x + .48, y, 0, 1, .03, .03, 0x333333); }
     }
     for (const s of this.bumps) if (s >= s0 && s < s1) { for (let i = 0; i < 16; i++) { b.at(tr.matrix(s, -7.5 + i)); b.add(GEO.cyl, 0, 0, 0, .26, 1, 1.5, i % 2 ? 0xffc21a : 0x26262a, 0, 0, Math.PI / 2); } }
     for (const r of this.ramps) if (r.s >= s0 && r.s < s1) { b.at(tr.matrix(r.s, r.x)); b.box(0, .42, 0, 2.6, .1, 5, 0xc08a4d, -.2); for (const x of [-1.1, 0, 1.1]) b.box(x, .48, 0, .12, .1, 5, 0x8a5a2e, -.2); for (let i = 0; i < 4; i++) b.box(0, .5 + (i - 1.5) * .2, (i - 1.5) * 1.05, 2, .06, .3, i % 2 ? 0xe2231a : 0xffc21a, -.2); b.box(0, .4, 2.3, 2.4, .8, .1, 0x8a5a2e); }
+    if (onB) BRIDGES[R.bridge[2]](b, glow, tr, R.bridge, s0);
+    for (const m of this.marks) if (m.def && m.s >= s0 && m.s < s1) { const M = tr.matrix(m.s, m.def.over ? 0 : m.side * m.def.off, 0, m.def.over ? 0 : -m.side * .72); if (m.def.k) M.scale(new THREE.Vector3(m.def.k, m.def.k, m.def.k)); b.at(M); glow.at(M); sign.at(M); m.def.build(b, glow, null, sign, M); }
+    for (const o of this.boards) if (o.s >= s0 && o.s < s1) { const M = tr.matrix(o.s, 0); b.at(M); sign.at(M); for (const x of [-11.3, 11.3]) b.cyl(x, 4.6, .3, .3, 9.4, .3, 0x8f979c); b.box(0, 9.2, .3, 22.8, .28, .28, 0x8f979c); b.box(-4, 7.6, .2, 8.4, 4.2, .15, 0xf4f4f0); sign.add(GEO.quad, -4, 7.6, .1, 8.1, 3.95, 1, 0xffffff, 0, Math.PI, 0, signUV(o.uv)); }
     for (const [s, uv] of [[4, 31], [R.len, 30]]) if (s >= s0 && s < s1) this.gate(b, glow, sign, s, uv);
-    if (!b.empty) add(b.geometry(), MAT.solid, true, true);
-    if (!glow.empty) add(glow.geometry(), MAT.glow, false, false);
-    if (!sign.empty) add(sign.geometry(), R.night ? MAT.neon : MAT.sign, false, false);
-    if (!pool.empty) add(pool.geometry(), MAT.pool, false, false);
+    if (!b.empty) add(b.compact(), MAT.solid, true, true);
+    if (!glow.empty) add(glow.compact(), MAT.glow, false, false);
+    if (!sign.empty) add(sign.compact(true), R.night ? MAT.neon : MAT.sign, false, false);
+    if (!pool.empty) add(pool.compact(true), MAT.pool, false, false);
     g.traverse(o => { o.matrixAutoUpdate = false; }); this.group.add(g); this.chunks.push({ s0, g });
   }
   building(b, glow, sign, s, side, w) {
-    const rnd = this.rnd, night = this.route.night, floors = 2 + (rnd() * 4 | 0), d = rnd.range(8, 12), fh = 3.1, H = floors * fh + .6, wall = rnd.pick(WALLS), trim = rnd() < .5 ? 0xf7f0e0 : rnd.pick(LOUD), accent = rnd.pick(LOUD);
+    const rnd = this.rnd, night = this.route.night, floors = 2 + (rnd() * 4 | 0), d = rnd.range(8, 12), fh = 3.1, H = floors * fh + .6, wall = rnd.pick(this.route.walls), trim = this.route.trim || (rnd() < .5 ? 0xf7f0e0 : rnd.pick(LOUD)), accent = rnd.pick(LOUD);
     // Local frame: +x faces the road, z runs along the street.
     const M = this.track.matrix(s, side * (14 + d / 2), 0, side > 0 ? 0 : Math.PI); b.at(M); glow.at(M); sign.at(M); const f = d / 2;
     b.box(0, H / 2 - 1, 0, d, H + 2, w, wall); b.box(0, H + .25, 0, d + .3, .5, w + .2, trim);
@@ -171,7 +185,7 @@ class World {
     const n = this.route.night; (n ? glow : b).box(2.5, 7.05, 0, .75, .08, .24, n ? 0xffe2a0 : 0xf4f0e0);
     if (n) { const g = this.track.at(s).g; pool.at(this.track.matrix(s, side * 7, .09).multiply(new THREE.Matrix4().makeRotationX(-Math.atan(g)))); pool.add(GEO.quad, 0, 0, 0, 13, 15, 1, 0xffa84d, -Math.PI / 2); }
   }
-  tree(b, s, x, k) { const r = this.rnd; b.at(this.track.matrix(s, x)); b.cyl(0, 1.5 * k, 0, .4 * k, 3 * k, .4 * k, 0x6b4a30); for (let i = 0; i < 5; i++) b.add(GEO.blob, r.range(-1, 1) * k, (3.4 + r() * 1.6) * k, r.range(-1, 1) * k, 2.7 * k, 2.1 * k, 2.7 * k, r.pick([0x3f8f3a, 0x2f7a35, 0x57a544]), r(), r()); if (r() < .3) for (let i = 0; i < 7; i++) b.add(GEO.blob, r.range(-1.6, 1.6) * k, (3 + r() * 2.4) * k, r.range(-1.6, 1.6) * k, .5, .5, .5, 0xe8318a); }
+  tree(b, s, x, k) { const r = this.rnd, pink = this.route.bloom && r() < .5; b.at(this.track.matrix(s, x)); b.cyl(0, 1.5 * k, 0, .4 * k, 3 * k, .4 * k, 0x6b4a30); for (let i = 0; i < 5; i++) b.add(GEO.blob, r.range(-1, 1) * k, (3.4 + r() * 1.6) * k, r.range(-1, 1) * k, 2.7 * k, 2.1 * k, 2.7 * k, pink ? r.pick([0xf08fc0, 0xe86aa8, 0xf7b3d4]) : r.pick([0x3f8f3a, 0x2f7a35, 0x57a544]), r(), r()); if (r() < .3) for (let i = 0; i < 7; i++) b.add(GEO.blob, r.range(-1.6, 1.6) * k, (3 + r() * 2.4) * k, r.range(-1.6, 1.6) * k, .5, .5, .5, 0xe8318a); }
   palm(b, s, x, k) { const r = this.rnd, y = x > 12 ? -1 - (x - 12) * .23 : 0; b.at(this.track.matrix(s, x, y, r() * TAU)); let a = [0, 0, 0]; for (let i = 1; i <= 5; i++) { const p = [i * i * .06 * k, i * 1.5 * k, 0]; b.rod(a, p, (.2 - i * .018) * k, i % 2 ? 0x8a6844 : 0x7a5a3a, GEO.cyl); a = p; }
     for (let i = 0; i < 8; i++) { const t = i / 8 * TAU, c = Math.cos(t), q = Math.sin(t), m = [a[0] + c * 1.4 * k, a[1] + .55 * k, q * 1.4 * k], e = [a[0] + c * 2.8 * k, a[1] - .7 * k, q * 2.8 * k]; b.rod(a, m, .16 * k, 0x3f8f3a, GEO.box); b.rod(m, e, .12 * k, 0x57a544, GEO.box); } for (let i = 0; i < 3; i++) b.add(GEO.blob, a[0] + Math.cos(i * 2) * .3, a[1] - .25, Math.sin(i * 2) * .3, .4, .45, .4, 0x6b4a30); }
   people(b, s, side) { const r = this.rnd, n = 1 + (r() * 3 | 0); for (let i = 0; i < n; i++) { b.at(this.track.matrix(s + i * .9, side * r.range(11.6, 12.8), .16, r() * TAU)); const c = r.pick(LOUD), h = r.range(.9, 1.05); if (r() < .4) b.add(GEO.cone, 0, .6 * h, 0, .75, 1.3 * h, .75, c); else for (const x of [-.1, .1]) b.cyl(x, .42 * h, 0, .15, .84 * h, .16, 0x3a4256); b.add(GEO.cap, 0, 1.12 * h, 0, .42, .32 * h, .28, r.pick(LOUD)); b.ball(0, 1.6 * h, 0, .24, .28, .25, 0x9a6442); b.ball(0, 1.67 * h, -.02, .26, .22, .27, 0x1a1412); for (const x of [-1, 1]) b.rod([x * .22, 1.35 * h, 0], [x * .3, .9 * h, .12], .045, 0x9a6442); } }

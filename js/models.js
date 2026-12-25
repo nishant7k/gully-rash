@@ -11,20 +11,14 @@ const SIGNS = [
   ['JHATPAT', '#e2231a', '#ffffff'], ['PHATAPHAT', '#ffc21a', '#1c1c1c'], ['GARAM', '#f26b1d', '#ffffff'], ['CHUTKI', '#8e2bb8', '#ffffff'],
   ['DABBA', '#0c8a5b', '#ffffff'], ['POLICE', '#ffffff', '#1f3b99'], ['FINISH', '#f4efe0', '#111111'], ['START', '#0c7c74', '#ffffff']
 ];
-const signUV = i => { const c = i % 4, r = i >> 2, e = .004; return [c / 4 + e, 1 - (r + 1) / 8 + e, (c + 1) / 4 - e, 1 - r / 8 - e]; };
+const signUV = i => { const c = i % 4, r = i >> 2, e = .004; return [c / 4 + e, 1 - (r + 1) / 11 + e, (c + 1) / 4 - e, 1 - r / 11 - e]; };
 
 function canvasTex(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 function initMaterials() {
-  const atlas = canvasTex(1024, 1024, g => SIGNS.forEach(([t, bg, fg], i) => {
-    const x = i % 4 * 256, y = (i >> 2) * 128;
-    g.fillStyle = bg; g.fillRect(x, y, 256, 128); g.strokeStyle = fg; g.lineWidth = 5; g.strokeRect(x + 9, y + 9, 238, 110);
-    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
-    let z = 62; do { g.font = `700 ${z}px Rowdies,"Noto Sans Devanagari","Kohinoor Devanagari",sans-serif`; z -= 2; } while (g.measureText(t).width > 214);
-    g.fillText(t, x + 128, y + 68);
-  }));
+  const atlas = canvasTex(1024, 1408, () => {});
   const pool = canvasTex(64, 64, g => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(.35, '#999'); r.addColorStop(1, '#000'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
   MAT.solid = new THREE.MeshLambertMaterial({ vertexColors: true });
   MAT.paint = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 70, specular: 0x555555 });
@@ -33,15 +27,24 @@ function initMaterials() {
   MAT.neon = new THREE.MeshBasicMaterial({ map: atlas });
   MAT.pool = new THREE.MeshBasicMaterial({ map: pool, vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, opacity: .42, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
 }
+/* One texture holds every sign: 0-19 shops, 20-31 shared, 32-37 joke road boards, 38-40 film posters. Repainted for each city. */
+const POSTERS = [['GUNDA GARDI 7|ab aur dhishoom', '#7c1616', '#ffe27a'], ['PYAAR KA PUNCTURE|SUPERHIT!', '#1f2f8a', '#ff8fb1'], ['DILWALE DELIVERY|le jayenge', '#ffc21a', '#a3175e']];
+function paintSigns(city) {
+  const tex = MAT.sign.map, g = tex.image.getContext('2d'), cells = SIGNS.map((s, i) => [i < 20 ? city.signs[i] : i === 20 ? city.truck : i === 22 ? city.bus : s[0], s[1], s[2]]).concat(city.boards.map(t => [t, '#0b6b3a', '#ffffff']), POSTERS);
+  cells.forEach(([t, bg, fg], i) => {
+    const x = i % 4 * 256, y = (i >> 2) * 128, L = t.split('|'); g.fillStyle = bg; g.fillRect(x, y, 256, 128); g.strokeStyle = fg; g.lineWidth = 5; g.strokeRect(x + 9, y + 9, 238, 110); g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+    L.forEach((line, k) => { let z = L.length > 1 ? 40 : 62; do { g.font = `700 ${z}px Rowdies,"Noto Sans Devanagari","Kohinoor Devanagari","Kohinoor Bangla",sans-serif`; z -= 1; } while (g.measureText(line).width > 214); g.fillText(line, x + 128, y + 67 + (k - (L.length - 1) / 2) * 44); });
+  }); tex.needsUpdate = true;
+}
 const mesh = (b, mat, shadow = true) => { const m = new THREE.Mesh(b.geometry(), mat); m.castShadow = shadow; m.receiveShadow = shadow; return m; };
 const pivot = (parent, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
 
 /* ---- bikes ---- */
 const BIKES = [
-  { name: 'Bijli 110', price: 0, color: 0xe2231a, trim: 0xffe9b0, vmax: 42, acc: 1, grip: 1.08, tough: 1, bars: [.55, .5, .85, .5] },
-  { name: 'Toofan 150', price: 2500, color: 0x1467d8, trim: 0xffffff, vmax: 44, acc: 1.12, grip: 1.12, tough: 1, bars: [.68, .64, .92, .5] },
-  { name: 'Rani 350', price: 6000, color: 0x1e6b45, trim: 0xe8b83a, vmax: 45, acc: 1.05, grip: .98, tough: 1.55, bars: [.74, .58, .7, 1] },
-  { name: 'Raftaar 400', price: 12000, color: 0xffb400, trim: 0x161616, vmax: 49, acc: 1.35, grip: 1.15, tough: 1.15, bars: [1, 1, .97, .62] }
+  { name: 'Bijli 110', price: 0, color: 0xe2231a, trim: 0xffe9b0, vmax: 57, acc: 1, grip: 1.08, tough: 1, bars: [.55, .5, .85, .5] },
+  { name: 'Toofan 150', price: 2500, color: 0x1467d8, trim: 0xffffff, vmax: 60, acc: 1.12, grip: 1.12, tough: 1, bars: [.68, .64, .92, .5] },
+  { name: 'Rani 350', price: 6000, color: 0x1e6b45, trim: 0xe8b83a, vmax: 61, acc: 1.05, grip: .98, tough: 1.55, bars: [.74, .58, .7, 1] },
+  { name: 'Raftaar 400', price: 12000, color: 0xffb400, trim: 0x161616, vmax: 67, acc: 1.35, grip: 1.15, tough: 1.15, bars: [1, 1, .97, .62] }
 ];
 const DARK = 0x1b1c20, STEEL = 0xb9bec6;
 function wheel(rim) {
@@ -166,6 +169,12 @@ const VEHICLES = {
     b.box(0, 1.12, -.15, 1.5, .55, 1.95, 0x263a44); b.box(0, 1.42, -.15, 1.44, .12, 1.75, 0xffc21a); for (const z of [-1.05, -.15, .78]) b.box(0, 1.12, z, 1.53, .55, .09, 0xffc21a);
     b.box(0, .45, 2.08, 1.6, .14, .1, STEEL); b.box(0, .45, -2.08, 1.6, .14, .1, STEEL); b.box(0, .7, 2.06, .8, .2, .06, STEEL);
     wheels4(b, .8, 1.3, -1.3, .33); lamps(g, .62, .72, 2.1, -2.08); n.add(GEO.quad, 0, 1.6, -.1, .8, .26, 1, 0xffffff, 0, Math.PI, 0, signUV(23)).add(GEO.quad, 0, 1.6, -.08, .8, .26, 1, 0xffffff, 0, 0, 0, signUV(23)); } },
+  ytaxi: { hl: 2.1, hw: .9, v: 16, build(b, g, n) { // the round old Kolkata cab
+    const Y = 0xffc414; b.box(0, .66, 0, 1.7, .5, 4, Y); b.ball(0, .8, 1.35, 1.66, .72, 1.7, Y); b.ball(0, .78, -1.45, 1.66, .7, 1.5, Y); b.box(0, .62, 0, 1.74, .1, 3.7, 0x1f3b99); b.box(0, 1.2, -.15, 1.46, .55, 1.9, 0x263a44); b.ball(0, 1.42, -.15, 1.62, .55, 2.2, Y); for (const z of [-1, -.1, .78]) b.box(0, 1.2, z, 1.5, .55, .1, Y);
+    b.box(0, .42, 2.02, 1.6, .15, .12, STEEL); b.box(0, .42, -2.05, 1.6, .15, .12, STEEL); b.cyl(0, .72, 2.1, .7, .1, .4, STEEL, Math.PI / 2); wheels4(b, .8, 1.25, -1.25, .33); lamps(g, .6, .8, 2.12, -2.08); for (const o of [0, 1]) n.add(GEO.quad, 0, 1.82, -.1 - o * .02, .8, .26, 1, 0xffffff, 0, o * Math.PI, 0, signUV(23)); } },
+  tram: { hl: 6.2, hw: 1.2, v: 10, build(b, g, n) {
+    for (const z of [-3.15, 3.15]) { b.box(0, 1.5, z, 2.36, 2.2, 5.9, 0x2f6fb5); b.box(0, 1.15, z, 2.4, .3, 5.92, 0xf4efe0); b.box(0, 2.05, z, 2.4, .8, 5.4, 0xffd98a); for (let k = -2.4; k <= 2.4; k += 1.2) b.box(0, 2.05, z + k, 2.43, .84, .16, 0x2f6fb5); b.box(0, 2.72, z, 2.3, .26, 5.8, 0xf4efe0); b.box(0, .35, z, 1.8, .4, 4.6, 0x222222); }
+    b.box(0, 1.5, 0, 1.6, 1.9, .5, 0x222222); b.rod([0, 2.8, -3], [0, 5.6, -5], .05, 0x333333); lamps(g, .8, .9, 6.13, -6.13); n.add(GEO.quad, 0, 2.05, -6.13, 1.9, .75, 1, 0xffffff, 0, Math.PI, 0, signUV(22)).add(GEO.quad, 0, 2.05, 6.13, 1.9, .75, 1, 0xffffff, 0, 0, 0, signUV(22)); } },
   car: { hl: 1.9, hw: .86, v: 19, build(b, g) {
     b.box(0, .65, 0, 1.66, .55, 3.7, 0xf0f1f3); b.box(0, 1.15, -.3, 1.46, .56, 2.1, 0x25333c); b.box(0, 1.45, -.35, 1.4, .1, 1.8, 0xf0f1f3); b.box(0, .92, 1.25, 1.55, .12, 1.1, 0xf0f1f3, .1);
     b.box(0, .42, 0, 1.7, .12, 3.75, 0x2a2b2e); wheels4(b, .76, 1.15, -1.15, .31); lamps(g, .62, .76, 1.87, -1.87); } },

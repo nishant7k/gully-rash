@@ -2,6 +2,8 @@
 
 A 3D motorbike race and brawl through Indian city streets, in the spirit of Road Rash. Race seven rival delivery riders, steal the parcel, dodge traffic and don't let the cop catch you.
 
+Seven cities, each with its own landmarks, shop signs, rivals and music: Jaipur, Mumbai, Kolkata, Delhi, Bengaluru, Hyderabad and Chennai.
+
 **Play:** https://nishant7k.github.io/gully-rash/
 
 | Key | Action |
