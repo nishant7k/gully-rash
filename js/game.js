@@ -379,7 +379,7 @@ function updateCamera(dt) {
   const back = far + Math.min(cam.y * .22, 2.4) * (world.route.free ? 1 : 0) + (me.boosting ? .3 : 0) - smooth(25, 75, me.v) * 1.5, p = T.at(cam.s - back, cam.x), py = p.y; const rush = smooth(25, 75, me.v), h = (G.camFar ? 3.2 : 2.4) - rush * .65 + cam.y;
   camera.position.set(p.x, py + h, p.z); camera.position.y = Math.max(camera.position.y, T.at(cam.s).y - .6 + h); const l = T.at(cam.s + 9, cam.x * .9 + (me.vx || 0) * .06); cam.look.set(l.x, l.y + 1.15 + cam.y * .8, l.z);
   if (G.shake > 0) { const k = G.shake * G.shake * .32; camera.position.x += rand(-k, k); camera.position.y += rand(-k, k); G.shake = Math.max(0, G.shake - dt * 1.9); }
-  if (rush > .3 && !cr) { camera.position.x += rand(-1, 1) * rush * .012; camera.position.y += rand(-1, 1) * rush * .014; }
+  if (rush > .3 && !cr && !isTouch) { camera.position.x += rand(-1, 1) * rush * .012; camera.position.y += rand(-1, 1) * rush * .014; } // on a small screen this tremble only looks blurry
   camera.lookAt(cam.look); camera.rotateZ(-me.lean * .2); const fov = (innerWidth < innerHeight ? 74 : 58) + me.v * .42 + (me.boosting ? 12 : 0); cam.fov = damp(cam.fov, fov, 5, dt); camera.fov = cam.fov; camera.updateProjectionMatrix();
 }
 
@@ -407,7 +407,7 @@ function updateHud(dt) {
   const D = $('dots').children; let i = 0; for (const r of G.riders) { const e = D[i++]; if (!e) break; e.hidden = false; e.className = (r.me ? 'me ' : '') + (r.parcel ? 'p' : ''); e.style.left = clamp(r.s / T.len, 0, 1) * 100 + '%'; e.style.background = r.cop ? '#2a5cff' : '#' + r.spec.color.toString(16).padStart(6, '0'); } for (; i < D.length; i++) D[i].hidden = true;
   const tags = $('tags').children; i = 0; const used = []; if (G.mode === 'race') for (const r of G.riders.slice().sort((a, b) => a.s - b.s)) { if (r.me || r.state !== 'ride' || i >= tags.length) continue; const d = r.s - me.s; if (d < -3 || d > 45) continue; const q = T.at(r.s, r.x); V1.set(q.x, q.y + r.y + 2.05, q.z).project(camera); if (V1.z > 1 || Math.abs(V1.x) > 1) continue; const px = (V1.x + 1) * innerWidth / 2; if (used.some(u => Math.abs(u - px) < 64)) continue; used.push(px); const e = tags[i++]; e.hidden = false; e.className = r.parcel ? 'p' : ''; e.firstChild.nodeValue = r.name; e.lastChild.firstChild.style.transform = `scaleX(${clamp(r.hp / 100, 0, 1)})`; e.style.transform = `translate(-50%,-100%) translate(${(V1.x + 1) * innerWidth / 2}px,${(1 - V1.y) * innerHeight / 2}px)`; } for (; i < tags.length; i++) tags[i].hidden = true;
   if (msgT > 0 && (msgT -= dt) <= 0) $('msg').style.opacity = 0;
-  $('hurt').style.opacity = Math.max(0, $('hurt').style.opacity - dt * 2, me.hp < 30 ? .3 : 0); $('rush').style.opacity = me.boosting ? .8 : clamp((me.v - 40) / 40, 0, .6); $('rush').style.transform = `scale(1.3) rotate(${(G.clock * 14 | 0) * 37}deg)`;
+  $('hurt').style.opacity = Math.max(0, $('hurt').style.opacity - dt * 2, me.hp < 30 ? .3 : 0); $('rush').style.opacity = (me.boosting ? .8 : clamp((me.v - 40) / 40, 0, .6)) * (isTouch ? .5 : 1); $('rush').style.transform = `scale(1.3) rotate(${(G.clock * 14 | 0) * 37}deg)`;
 }
 
 /* ---- race set-up and screens ---- */
@@ -462,8 +462,25 @@ function endRace(why) {
 }
 
 /* ---- main loop ---- */
-let lastT = 0, ft = 16, ratio = 1, slowFor = 0, fastFor = 0; const maxRatio = () => Math.min(devicePixelRatio || 1, 2);
-function resize() { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+let lastT = 0, ft = 16, ratio = 1;
+/* Picture quality, sharpest first. A device that keeps up climbs to the top; one that can't steps down, but never far enough to look blurry. */
+const Q = { level: 0, best: 0, good: 9, slow: 0, fast: 0, pace: 0, probe: null }, SHARP = [1, .8, .65, .5];
+const ratioAt = i => { const d = devicePixelRatio || 1; return Math.max(Math.min(d, isTouch ? 2.5 : 2) * SHARP[i], Math.min(d, isTouch ? 1.25 : .75)); };
+function setQuality(i) {
+  Q.level = i; Q.slow = Q.fast = 0; ratio = ratioAt(i); const n = i > 1 ? 1024 : 2048, sh = sun.shadow;
+  if (sh.mapSize.x !== n) { sh.mapSize.set(n, n); if (sh.map) { sh.map.dispose(); sh.map = null; } } resize();
+}
+function tune(raw) {
+  if (raw > 200) return; const p = Q.probe; ft = lerp(ft, raw, .06);
+  if (p) { // a short try at the lowest setting: if that is no faster, the phone itself limits the frame rate (battery saver), so go back to a sharp picture
+    p.t += raw; if (p.t > 400) { p.sum += raw; p.n++; } if (p.t < 1300) return; const now = p.sum / p.n; Q.probe = null; ft = now;
+    if (now > p.was * .85) { Q.pace = now; setQuality(p.from); } else { Q.best = p.from + 1; Q.good = 3; } return;
+  }
+  Q.slow = ft > Math.max(21, Q.pace * 1.25) ? Q.slow + raw : 0; Q.fast = ft < 17.5 ? Q.fast + raw : 0; if (Q.fast > 1000) Q.good = Math.min(Q.good, Q.level);
+  if (Q.slow > 1200 && Q.level < 3) { if (Q.good < 9 && Q.good > Q.level) { Q.best = Q.level + 1; setQuality(Q.best); ft = 16; } else { Q.probe = { from: Q.level, was: ft, t: 0, sum: 0, n: 0 }; setQuality(3); } }
+  else if (Q.fast > 3000 && Q.level > Q.best) setQuality(Q.level - 1);
+}
+function resize() { const c = $('view'), w = c.clientWidth || innerWidth, h = c.clientHeight || innerHeight; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 function simulate(dt) { if (G.slow > 0) { G.slow -= dt; dt *= .25; } const n = Math.ceil(dt / .0168); for (let i = 0; i < n; i++) step(dt / n); }
 function draw(dt) {
   const me = G.me; for (const r of G.riders) drawRider(r, dt); updateCamera(dt); world.update(camera.position, me.s, G.clock);
@@ -476,11 +493,9 @@ function frame(now) {
   requestAnimationFrame(frame); const raw = now - lastT; lastT = now; if (!T || G.mode === 'load') return; const dt = clamp(raw / 1000, .001, .05);
   if (G.mode === 'pause') { Sound.engine(false, 0, 1, false, 0); return; }
   if (G.mode === 'over' || G.mode === 'menu') { G.clock += dt; if (G.mode === 'over') fx.update(dt); else spinMenu(dt); } else simulate(dt);
-  draw(dt); if (G.mode === 'race' || G.mode === 'count') updateHud(dt);
+  tune(raw); draw(dt); if (G.mode === 'race' || G.mode === 'count') updateHud(dt); // tune first: resizing clears the picture, so it must be redrawn in the same frame
 
   const racing = G.mode === 'race' && !G.me.done; let siren = 0; if (G.cop && !G.cop.gone) siren = clamp(1 - Math.abs(G.cop.s - G.me.s) / 80, 0, 1); Sound.engine(G.mode === 'race' || G.mode === 'count', G.me.v, G.me.vmax, G.me.boosting, racing ? siren : 0);
-  // Keep it smooth: lower the resolution when frames run long, raise it again when there is headroom
-  if (raw < 200) { ft = lerp(ft, raw, .06); slowFor = ft > 21 ? slowFor + raw : 0; fastFor = ft < 17.5 ? fastFor + raw : 0; if (slowFor > 1200 && ratio > .6) { ratio = Math.max(.6, ratio * .82); slowFor = 0; G.capped = (G.capped || 0) + 1; resize(); } else if (fastFor > 9000 && ratio < maxRatio() && (G.capped || 0) < 3) { ratio = Math.min(maxRatio(), ratio * 1.15); fastFor = 0; resize(); } }
 }
 
 const BIND = { KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'nitro', ShiftRight: 'nitro' }, TAP = { Space: 'punch', KeyJ: 'punch', KeyK: 'kick', KeyE: 'throw', KeyL: 'throw' };
@@ -522,11 +537,11 @@ function bindUi() {
 async function boot() {
   try { await Promise.race([document.fonts.load('700 40px Rowdies'), new Promise(r => setTimeout(r, 2500))]); } catch { /* fall back to a system font */ }
   try { renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' }); } catch { $('loadMsg').textContent = 'This game needs WebGL. Turn on hardware acceleration in your browser and reload.'; return; }
-  initGeo(); initMaterials(); ratio = Math.min(maxRatio(), 1.5); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  initGeo(); initMaterials(); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping;
   scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(60, 1, .3, 1000); hemi = new THREE.HemisphereLight(); sun = new THREE.DirectionalLight(); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 170 }); sun.shadow.bias = -.0006; sun.shadow.normalBias = .04; headlamp = new THREE.SpotLight(0xfff0cc, 0, 70, .42, .6, 1.4); scene.add(hemi, sun, sun.target, headlamp, headlamp.target);
   world = new World(scene); fx = new Fx(); G.parcelMesh = makePickup('parcel'); G.parcelMesh.scale.setScalar(1.25); scene.add(G.parcelMesh); G.parcelMesh.visible = false;
   for (const k in VEHICLES) FACTORY[k] = vehicle(VEHICLES[k]);
   for (let i = 0; i < 9; i++) $('dots').append(document.createElement('i')); for (let i = 0; i < 6; i++) { const e = document.createElement('div'); e.append(' '); e.insertAdjacentHTML('beforeend', '<i class="bar"><i></i></i>'); e.hidden = true; $('tags').append(e); }
-  bindUi(); resize(); await loadRoute(clamp(save.route, 0, ROUTES.length - 1)); requestAnimationFrame(frame);
+  bindUi(); setQuality(ratioAt(0) > 1 ? 1 : 0); await loadRoute(clamp(save.route, 0, ROUTES.length - 1)); requestAnimationFrame(frame);
 }
 boot();
