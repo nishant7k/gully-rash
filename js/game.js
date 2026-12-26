@@ -310,7 +310,7 @@ function updateBanter(dt) {
 }
 function updateCop(dt) {
   const me = G.me;
-  if (!G.cop) { if (me.s > T.len * .33 && !me.done) { G.cop = addRider({ name: 'Hawaldar', cop: true, spec: { ...BIKES[2], color: 0xf4f4f4, trim: 0x1f3b99, tough: 1.3 }, look: { shirt: 0xb99a5b, pants: 0x7a6238, skin: 0x9a6442, helmet: 0xffffff, brand: 29 }, s: me.s - 95, x: -2, v: me.v, vmax: 45, base: 45, line: -2 }); say('Police! Don\'t slow down'); shout(G.cop, 'cop', true); } return; }
+  if (!G.cop) { if (me.s > T.len * .33 && !me.done) { G.cop = addRider({ name: 'Hawaldar', cop: true, spec: { ...BIKES[2], plate: 11, color: 0xf4f4f4, trim: 0x1f3b99, tough: 1.3 }, look: { shirt: 0xb99a5b, pants: 0x7a6238, skin: 0x9a6442, helmet: 0xffffff, brand: 29 }, s: me.s - 95, x: -2, v: me.v, vmax: 45, base: 45, line: -2 }); say('Police! Don\'t slow down'); shout(G.cop, 'cop', true); } return; }
   const c = G.cop, d = Math.abs(c.s - me.s);
   if (c.gone) return; if (me.done || G.time > (G.copEnd ||= G.time + 48)) { if (c.s < me.s - 60 || me.done || G.time > G.copEnd + 12) { c.gone = true; dropRider(c); G.riders.splice(G.riders.indexOf(c), 1); if (!me.done) say('You lost the cop'); return; } c.s -= dt * 9; return; }
   if (d < 14 && c.state === 'ride') shout(c, 'cop'); const caught = c.state === 'ride' && d < 6 && (me.state === 'crash' ? me.t > .35 : me.v < 9 && me.inv <= 0); G.bust = caught ? (G.bust || 0) + dt : 0;
@@ -346,9 +346,34 @@ function drawRider(r, dt) {
 
 /* ---- camera ---- */
 const cam = { x: 0, s: 0, look: new THREE.Vector3(), fov: 62, y: 0 };
+/* Menu: circle the bike and keep it in the middle of the free space. Dragging spins it by hand. */
+const SPIN = { a: 5.4, drag: null, push: 0 };
+function menuCamera(me) {
+  const b = $('spot').getBoundingClientRect(), W = innerWidth, H = innerHeight, q = T.at(me.s, me.x), fov = W > H ? 44 : 58;
+  const d = clamp(Math.max(2 * H / Math.max(b.height, 60), 2.75 * H / Math.max(b.width, 60)) / (2 * Math.tan(fov * Math.PI / 360)), 3.1, 7), y = q.y + .92;
+  camera.position.set(q.x + Math.sin(SPIN.a) * d, y + .28 + Math.sin(G.clock * .3) * .14, q.z + Math.cos(SPIN.a) * d); camera.lookAt(q.x, y, q.z);
+  camera.fov = fov; camera.setViewOffset(W, H, W / 2 - (b.left + b.width / 2), H / 2 - (b.top + b.height / 2), W, H);
+}
+function spinMenu(dt) { if (SPIN.drag !== null) return; SPIN.push *= Math.exp(-dt * 2.5); SPIN.a += (matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : .3) * dt + SPIN.push * dt; }
+function bindSpin() {
+  const z = $('spot'); let x = 0, t = 0;
+  z.addEventListener('pointerdown', e => { SPIN.drag = e.pointerId; SPIN.push = 0; x = e.clientX; t = e.timeStamp; z.setPointerCapture(e.pointerId); });
+  z.addEventListener('pointermove', e => { if (e.pointerId !== SPIN.drag) return; const da = (x - e.clientX) * .011; SPIN.a += da; SPIN.push = clamp(da / Math.max(.008, (e.timeStamp - t) / 1000), -7, 7); x = e.clientX; t = e.timeStamp; if (Math.abs(da) > .02) z.classList.add('used'); });
+  for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) z.addEventListener(n, e => { if (e.pointerId === SPIN.drag) SPIN.drag = null; });
+}
+/* Hand-painted film hoardings beside the road, only while the menu is open */
+function hoardings() {
+  if (!G.boards) { const img = new Image(), tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; img.onload = () => { tex.needsUpdate = true; }; img.src = HOARDING;
+    const face = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }), wood = new THREE.MeshLambertMaterial({ color: 0x4a2a1c }), bulb = new THREE.MeshBasicMaterial({ color: 0xffe9a0 }), box = new THREE.BoxGeometry(1, 1, 1), plane = new THREE.PlaneGeometry(8.8, 5.5), ball = new THREE.SphereGeometry(.13, 6, 5);
+    G.boardFace = face; G.boards = [[36, -11.5], [11, -11.5], [36, 11.5], [11, 11.5]].map(([s, x]) => { const g = new THREE.Group(), add = (geo, m, px, py, pz, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(geo, m); o.position.set(px, py, pz); o.scale.set(sx, sy, sz); g.add(o); };
+      add(box, wood, 0, 4.2, -.2, 9.2, 5.9, .25); add(plane, face, 0, 4.2, 0); for (const k of [-3.4, 3.4]) add(box, wood, k, .7, -.3, .3, 1.6, .3); for (let i = 0; i <= 12; i++) for (const y of [1.3, 7.1]) add(ball, bulb, -4.5 + i * .75, y, .05); g.scale.setScalar(.82); g.userData = { s, x }; scene.add(g); return g; }); }
+  for (const b of G.boards) { const { s, x } = b.userData, q = T.at(s, x); b.position.set(q.x, q.y, q.z); const m = T.at(G.me.s, G.me.x); b.rotation.set(0, Math.atan2(m.x - b.position.x, m.z - b.position.z), 0); b.visible = true; }
+  G.boardFace.color.setScalar(world.route.night ? .92 : 1);
+}
 function updateCamera(dt) {
   const me = G.me;
-  if (G.mode === 'menu' || G.mode === 'load') { const a = G.clock * .22 + 2.5, q = T.at(me.s, me.x), k = innerWidth > 760 ? 1 : 0, d = k ? 3.7 : 5; camera.position.set(q.x + Math.sin(a) * d, q.y + 1.35 + Math.sin(G.clock * .3) * .2, q.z + Math.cos(a) * d); V1.set(Math.cos(a), 0, -Math.sin(a)); camera.lookAt(q.x - V1.x * 1.15 * k, q.y + (k ? .95 : -.35), q.z - V1.z * 1.15 * k); camera.fov = damp(camera.fov, 52, 6, dt); camera.updateProjectionMatrix(); return; }
+  if (G.mode === 'menu' || G.mode === 'load') { menuCamera(me); return; }
+  if (camera.view && camera.view.enabled) camera.clearViewOffset();
   const cr = me.state === 'crash', fx0 = cr ? me.fall.x : me.x, fs = cr ? me.fall.s : me.s, far = G.camFar ? 8.2 : 5.6;
   cam.x = damp(cam.x, fx0 * .86, 7, dt); cam.s = Math.abs(cam.s - fs) > 30 ? fs : damp(cam.s, fs, cr ? 5 : 40, dt); cam.y = damp(cam.y, me.y * (world.route.free ? .92 : .6), world.route.free ? 11 : 6, dt); // free-ride jumps go high, so the camera goes up too
   const back = far + Math.min(cam.y * .22, 2.4) * (world.route.free ? 1 : 0) + (me.boosting ? .3 : 0) - smooth(25, 75, me.v) * 1.5, p = T.at(cam.s - back, cam.x), py = p.y; const rush = smooth(25, 75, me.v), h = (G.camFar ? 3.2 : 2.4) - rush * .65 + cam.y;
@@ -390,19 +415,22 @@ function clearRace() { G.token++; G.riders.forEach(dropRider); G.riders = []; fo
 function addMe(bike) { const spec = BIKES[bike]; return G.me = addRider({ name: 'You', me: true, spec, look: { shirt: 0xe2231a, pants: 0x27324a, skin: 0xa9714b, helmet: 0xffc21a, brand: 24 }, s: 0, x: -2, vmax: spec.vmax, base: spec.vmax, nitro: 30, line: -2 }); }
 const isFree = () => save.mode === 'free';
 function setMode(m) { if (m === (save.mode || 'race')) return; save.mode = m; loadRoute(save.route); }
-function toMenu() { clearRace(); Sound.playing = false; G.mode = 'menu'; addMe(G.viewBike); G.me.s = 24; G.me.x = -3; for (const id of ['hud', 'touch', 'pause', 'result']) $(id).hidden = true; $('menu').hidden = false; drawMenu(); }
+function toMenu() { clearRace(); Sound.playing = false; G.mode = 'menu'; addMe(G.viewBike); G.me.s = 24; G.me.x = -3; for (const id of ['hud', 'touch', 'pause', 'result']) $(id).hidden = true; $('menu').hidden = false; hoardings(); drawMenu(); }
 function drawMenu() {
-  const i = G.viewBike, b = BIKES[i], own = save.bikes.includes(i); $('bikeName').innerHTML = `${b.name}<small>${b.kind}</small>`; $('wallet').textContent = rupee(save.cash); $('muteBtn').textContent = save.muted ? 'Sound off' : 'Sound on';
-  $('stats').innerHTML = ['Top speed', 'Pickup', 'Handling', 'Toughness'].map((n, k) => `<div>${n}<i class="bar"><i style="transform:scaleX(${b.bars[k]})"></i></i></div>`).join('');
-  $('routes').innerHTML = ROUTES.map((r, k) => `<button data-r="${k}" aria-pressed="${k === save.route}"><b>${r.name}</b><span>${r.blurb}${save.best[r.id] ? ' · ' + ord(save.best[r.id]) : ''}</span></button>`).join('') + '<button data-r="?"><b>Kahin bhi!</b><span>Surprise city</span></button>';
-  $('dayBtn').setAttribute('aria-pressed', !isNight(save.route)); $('nightBtn').setAttribute('aria-pressed', isNight(save.route));
+  const i = G.viewBike, b = BIKES[i], own = save.bikes.includes(i), night = isNight(save.route); $('bikeName').textContent = b.name; $('bikeKind').textContent = b.kind; $('plate').innerHTML = `<i>${plateCode(world.route.name)}</i>${PLATES[i]}`; $('wallet').textContent = rupee(save.cash); $('muteBtn').textContent = save.muted ? 'Sound off' : 'Sound on';
+  $('stats').innerHTML = ['Top speed', 'Pickup', 'Handling', 'Toughness'].map((n, k) => { const s = Math.round(b.bars[k] * 5); return `<div>${n} <em role="img" aria-label="${s} out of 5">${'★'.repeat(s)}${'☆'.repeat(5 - s)}</em></div>`; }).join('');
+  if (!$('routes').childElementCount) { $('routes').innerHTML = [...ROUTES.map(r => r.name), 'Kahin bhi!'].map((n, k) => `<button class="c${k}" data-r="${ROUTES[k] ? k : '?'}"><i></i><span>${n}</span></button>`).join(''); $('bikes').innerHTML = BIKES.map((q, k) => `<button data-b="${k}" class="b${k}"><img src="art/side${k}.webp" alt="" draggable="false"><span></span></button>`).join(''); }
+  [...$('routes').children].forEach((e, k) => { const best = ROUTES[k] && save.best[ROUTES[k].id]; e.setAttribute('aria-pressed', k === save.route); e.firstChild.textContent = best ? ord(best) : ''; e.firstChild.title = best ? 'Your best finish' : ''; });
+  [...$('bikes').children].forEach((e, k) => { const t = save.bikes.includes(k) ? 'Yours' : rupee(BIKES[k].price); e.setAttribute('aria-pressed', k === i); e.lastChild.textContent = t; e.setAttribute('aria-label', `${BIKES[k].name}, ${t}`); });
+  $('timeBtn').setAttribute('aria-checked', night); document.body.classList.toggle('night', night);
   const free = isFree(); $('raceBtn').setAttribute('aria-pressed', !free); $('freeBtn').setAttribute('aria-pressed', free); document.body.classList.toggle('free', free);
   $('restart').textContent = free ? 'Restart ride' : 'Restart race'; $('quit').textContent = free ? 'End ride' : 'Back to garage'; $('again').textContent = 'Race again';
   $('medalBtn').textContent = `Medals ${medals()}/${GOALS.length * 3}`;
   if (free) { $('start').textContent = own ? 'Start ride' : 'Test ride'; $('start').style.opacity = 1; return; }
   $('start').textContent = own ? 'Start race' : save.cash >= b.price ? `Buy for ${rupee(b.price)}` : `Need ${rupee(b.price)}`; $('start').style.opacity = own || save.cash >= b.price ? 1 : .6;
 }
-function swapBike(d) { G.viewBike = (G.viewBike + d + BIKES.length) % BIKES.length; if (save.bikes.includes(G.viewBike)) { save.bike = G.viewBike; store(); } toMenu(); }
+function swapBike(d) { showBike((G.viewBike + d + BIKES.length) % BIKES.length); }
+function showBike(i) { G.viewBike = i; if (save.bikes.includes(G.viewBike)) { save.bike = G.viewBike; store(); } toMenu(); }
 /* Each city opens at its own signature time until the player picks one; after that the choice applies everywhere. */
 const isNight = i => save.night ?? ROUTES[i].night;
 function setTime(night) { if (night === isNight(save.route)) return; save.night = night; loadRoute(save.route); }
@@ -413,10 +441,11 @@ async function loadRoute(i) {
   save.route = i; store(); toMenu(); world.update(camera.position, 24, 0); updateCamera(1); renderer.compile(scene, camera); $('load').hidden = true;
 }
 function startRace() {
+  headlamp.intensity = world.route.night ? 260 : 0;  for (const b of G.boards || []) b.visible = false;
   clearRace(); G.time = 0; G.placed = 0; G.bonus = { ko: 0, near: 0, coins: 0 }; G.slow = 0; G.shake = 0; $('menu').hidden = $('result').hidden = $('pause').hidden = true; $('hud').hidden = false; $('place').classList.remove('on'); for (const m of world.marks) m.seen = false; G.nextShout = 0; $('touch').hidden = !isTouch;
   const free = world.route.free, me = addMe(free ? G.viewBike : save.bike); me.s = -9; me.x = -3; save.rides ||= {}; G.ride = { laps: 0, top: 0, jump: 0, jumps: 0, air: 0, clean: 0, from: 0, prize: 0, toasts: [], old: { ...save.rides } }; $('medal').classList.remove('on');
   if (free) { me.s = 20; me.x = 0; me.v = 25; me.nitro = 60; layCoins(); G.parcelMesh.visible = false; } else {
-  RIVALS.forEach(([, brand, shirt, helmet, k], i) => { const col = [0xffc21a, 0x8e2bb8, 0x3a3a42, 0x0c8a5b, 0xf26b1d, 0xf4f4f4, 0x1467d8][i], base = me.spec.vmax * k + 1.2; addRider({ name: world.route.names[i], pitch: [.75, 1.5, .6, 1.4, 1.15, .9, 1][i], spec: { ...BIKES[i % 4], color: col, trim: helmet, vmax: base, acc: 1 + i * .02, grip: 1.1, tough: .85 }, look: { shirt, pants: pickOne([0x27324a, 0x4a3a2c, 0x33353b]), skin: [0xa9714b, 0x8d5a3a, 0xbf8a62][i % 3], helmet, brand }, s: -3 - (i >> 2) * 6, x: [-6.6, -4.4, -1.2, 1, 3, -6.6, -.6][i], vmax: base, base, line: rand(-6, 1), bat: i === 2 || i === 5 ? 4 : 0 }); });
+  RIVALS.forEach(([, brand, shirt, helmet, k], i) => { const col = [0xffc21a, 0x8e2bb8, 0x3a3a42, 0x0c8a5b, 0xf26b1d, 0xf4f4f4, 0x1467d8][i], base = me.spec.vmax * k + 1.2; addRider({ name: world.route.names[i], pitch: [.75, 1.5, .6, 1.4, 1.15, .9, 1][i], spec: { ...BIKES[i % 4], plate: 4 + i, color: col, trim: helmet, vmax: base, acc: 1 + i * .02, grip: 1.1, tough: .85 }, look: { shirt, pants: pickOne([0x27324a, 0x4a3a2c, 0x33353b]), skin: [0xa9714b, 0x8d5a3a, 0xbf8a62][i % 3], helmet, brand }, s: -3 - (i >> 2) * 6, x: [-6.6, -4.4, -1.2, 1, 3, -6.6, -.6][i], vmax: base, base, line: rand(-6, 1), bat: i === 2 || i === 5 ? 4 : 0 }); });
   layPickups(); G.loose = { s: 520, x: pickOne([-5, -2, 2]) }; G.parcelMesh.visible = true; }
   G.cars.forEach((c, i) => { if (i < world.route.traffic) placeCar(c, rand(170, 800)); }); cam.s = me.s; cam.x = me.x; G.mode = 'count'; Sound.playing = true; $('msg').style.opacity = 0;
   const tk = G.token; (free ? ['GO!'] : ['3', '2', '1', 'GO!']).forEach((n, i) => setTimeout(() => { if (tk !== G.token) return; $('count').textContent = n; Sound.play(n === 'GO!' ? 'go' : 'count'); if (n === 'GO!') { G.mode = 'race'; if (free) say('No rivals, no cop. Hit the ramps!'); if (isTouch && !save.hinted) { save.hinted = true; store(); say('The bike accelerates by itself'); document.body.classList.add('hint'); setTimeout(() => document.body.classList.remove('hint'), 6000); } setTimeout(() => { if (tk === G.token) $('count').textContent = ''; }, 800); } }, 500 + i * 750));
@@ -439,13 +468,14 @@ function simulate(dt) { if (G.slow > 0) { G.slow -= dt; dt *= .25; } const n = M
 function draw(dt) {
   const me = G.me; for (const r of G.riders) drawRider(r, dt); updateCamera(dt); world.update(camera.position, me.s, G.clock);
   const q = T.at(me.s + 14, 0), d = world.route.sunDir; sun.target.position.set(q.x, q.y, q.z); sun.position.set(q.x + d[0] * 70, q.y + d[1] * 70, q.z + d[2] * 70); sun.target.updateMatrixWorld();
-  if (world.route.night) { const a = T.at(me.s + .5, me.x); headlamp.position.set(a.x, a.y + me.y + 1.5, a.z); const b = T.at(me.s + 22, me.x + me.steer * 2); headlamp.target.position.set(b.x, b.y, b.z); headlamp.target.updateMatrixWorld(); }
+  if (G.mode === 'menu' || G.mode === 'load') { headlamp.intensity = world.route.night ? 34 : 20; headlamp.position.copy(camera.position); headlamp.position.y += 1.6; headlamp.target.position.copy(me.bike.root.position); headlamp.target.position.y += .7; headlamp.target.updateMatrixWorld(); } // the headlamp doubles as a spotlight on the bike
+  else if (world.route.night) { const a = T.at(me.s + .5, me.x); headlamp.position.set(a.x, a.y + me.y + 1.5, a.z); const b = T.at(me.s + 22, me.x + me.steer * 2); headlamp.target.position.set(b.x, b.y, b.z); headlamp.target.updateMatrixWorld(); }
   renderer.render(scene, camera);
 }
 function frame(now) {
   requestAnimationFrame(frame); const raw = now - lastT; lastT = now; if (!T || G.mode === 'load') return; const dt = clamp(raw / 1000, .001, .05);
   if (G.mode === 'pause') { Sound.engine(false, 0, 1, false, 0); return; }
-  if (G.mode === 'over' || G.mode === 'menu') { G.clock += dt; if (G.mode === 'over') fx.update(dt); } else simulate(dt);
+  if (G.mode === 'over' || G.mode === 'menu') { G.clock += dt; if (G.mode === 'over') fx.update(dt); else spinMenu(dt); } else simulate(dt);
   draw(dt); if (G.mode === 'race' || G.mode === 'count') updateHud(dt);
 
   const racing = G.mode === 'race' && !G.me.done; let siren = 0; if (G.cop && !G.cop.gone) siren = clamp(1 - Math.abs(G.cop.s - G.me.s) / 80, 0, 1); Sound.engine(G.mode === 'race' || G.mode === 'count', G.me.v, G.me.vmax, G.me.boosting, racing ? siren : 0);
@@ -484,7 +514,8 @@ function bindUi() {
   addEventListener('keyup', e => { if (BIND[e.code]) keys[BIND[e.code]] = false; }); addEventListener('blur', () => { for (const k in keys) keys[k] = false; pause(true); }); document.addEventListener('visibilitychange', () => { if (document.hidden) pause(true); }); addEventListener('contextmenu', e => e.preventDefault()); addEventListener('resize', resize);
   const on = (id, f) => $(id).addEventListener('click', e => { Sound.start(); Sound.mute(save.muted); e.currentTarget.blur(); f(e); });
   on('start', () => { const i = G.viewBike, b = BIKES[i]; if (isFree() || save.bikes.includes(i)) { startRace(); goFullscreen(); } else if (save.cash >= b.price) { save.cash -= b.price; save.bikes.push(i); save.bike = i; store(); Sound.play('pick'); drawMenu(); } });
-  on('prevBike', () => swapBike(-1)); on('nextBike', () => swapBike(1)); on('resume', () => pause(false)); on('restart', startRace); on('quit', () => isFree() ? endRide() : toMenu()); on('raceBtn', () => setMode('race')); on('freeBtn', () => setMode('free')); on('again', startRace); on('garage', toMenu); on('pauseBtn', () => pause(true)); on('howBtn', () => { $('how').hidden = false; }); on('howClose', () => { $('how').hidden = true; }); on('medalBtn', () => { drawMedals(); $('medals').hidden = false; }); on('medalClose', () => { $('medals').hidden = true; }); on('muteBtn', toggleMute); on('dayBtn', () => setTime(false)); on('nightBtn', () => setTime(true));
+  on('resume', () => pause(false)); on('restart', startRace); on('quit', () => isFree() ? endRide() : toMenu()); on('raceBtn', () => setMode('race')); on('freeBtn', () => setMode('free')); on('again', startRace); on('garage', toMenu); on('pauseBtn', () => pause(true)); on('howBtn', () => { $('how').hidden = false; }); on('howClose', () => { $('how').hidden = true; }); on('medalBtn', () => { drawMedals(); $('medals').hidden = false; }); on('medalClose', () => { $('medals').hidden = true; }); on('muteBtn', toggleMute); on('timeBtn', () => setTime(!isNight(save.route)));
+  $('bikes').addEventListener('click', e => { const b = e.target.closest('button'); if (b && +b.dataset.b !== G.viewBike) showBike(+b.dataset.b); }); bindSpin();
   $('routes').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; let r = +b.dataset.r; if (b.dataset.r === '?') do r = Math.random() * ROUTES.length | 0; while (r === save.route); if (r !== save.route) loadRoute(r); });
   bindTouch();
 }

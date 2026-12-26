@@ -23,7 +23,7 @@ class World {
     const R = this.route = route, tr = this.track = new Track(route), g = this.group = new THREE.Group(), rnd = this.rnd = makeRng(route.seed);
     this.scene.add(g); this.chunks = []; this.bumps = []; this.ramps = [];
     this.scene.fog = new THREE.Fog(R.fog, R.fogNear, R.fogFar); this.scene.background = new THREE.Color(R.fog);
-    paintSigns(R); this.sky(R);
+    paintSigns(R); paintPlates(R); this.sky(R);
     this.marks = R.marks.map(([type, f, side, name]) => ({ type, s: Math.round(f * R.len), side, name, def: LANDMARKS[type] }));
     this.boards = R.boards.map((_, i) => ({ s: R.len * (.05 + i * .163) + 60, uv: 32 + i })).filter(o => !this.onBridge(o.s, 70) && !this.marks.some(m => m.def && m.def.over && Math.abs(m.s - o.s) < 90));
     this.pads = [];

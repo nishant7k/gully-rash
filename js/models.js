@@ -27,6 +27,7 @@ function initMaterials() {
   MAT.flood.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vColor.rgb * vec3(.62, .46, .27);'); };
   MAT.sign = new THREE.MeshLambertMaterial({ map: atlas });
   MAT.neon = new THREE.MeshBasicMaterial({ map: atlas });
+  MAT.plate = new THREE.MeshLambertMaterial({ map: canvasTex(1024, 384, () => {}) });
   MAT.pool = new THREE.MeshBasicMaterial({ map: pool, vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, opacity: .42, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
 }
 /* One texture holds every sign: 0-19 shops, 20-31 shared, 32-37 joke road boards, 38-40 film posters. Repainted for each city. */
@@ -36,6 +37,16 @@ function paintSigns(city) {
   cells.forEach(([t, bg, fg], i) => {
     const x = i % 4 * 256, y = (i >> 2) * 128, L = t.split('|'); g.fillStyle = bg; g.fillRect(x, y, 256, 128); g.strokeStyle = fg; g.lineWidth = 5; g.strokeRect(x + 9, y + 9, 238, 110); g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
     L.forEach((line, k) => { let z = L.length > 1 ? 40 : 62; do { g.font = `700 ${z}px Rowdies,"Noto Sans Devanagari","Kohinoor Devanagari","Kohinoor Bangla",sans-serif`; z -= 1; } while (g.measureText(line).width > 214); g.fillText(line, x + 128, y + 67 + (k - (L.length - 1) / 2) * 44); });
+  }); tex.needsUpdate = true;
+}
+/* Number plates: a made-up number for the city, with a joke below. 0-3 your bikes, 4-10 rivals, 11 the cop. */
+const PLATES = ['EMI BAAKI HAI', 'HATT JA RE', 'MILEAGE? HAHA', 'PAKAD KE DIKHA', 'PAPA KA PAISA', 'PAPA KI PARI', 'MAA KI DUA', 'LATE HO GAYA', 'BRAKE FAIL HAI', 'SINGLE 4 EVER', 'HORN NAHI HAI', 'CHALLAN KATEGA'];
+const plateCode = city => ({ Jaipur: 'RJ', Mumbai: 'MH', Kolkata: 'WB', Delhi: 'DL', Bengaluru: 'KA', Hyderabad: 'TG', Chennai: 'TN' }[city] || 'IN') + ' 00 420';
+function paintPlates(city) {
+  const tex = MAT.plate.map, g = tex.image.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle';
+  PLATES.forEach((t, i) => {
+    const x = i % 4 * 256, y = (i >> 2) * 128, cop = i === 11; g.fillStyle = cop ? '#ffffff' : '#ffc91f'; g.fillRect(x, y, 256, 128); g.strokeStyle = g.fillStyle = cop ? '#1f3b99' : '#15110c'; g.lineWidth = 6; g.strokeRect(x + 7, y + 7, 242, 114);
+    [[cop ? 'POLICE' : plateCode(city.name), 40, 40], [t, 58, 86]].forEach(([line, z, dy]) => { do { g.font = `700 ${z}px Rowdies,sans-serif`; z -= 1; } while (g.measureText(line).width > 222); g.fillText(line, x + 128, y + dy); });
   }); tex.needsUpdate = true;
 }
 const mesh = (b, mat, shadow = true) => { const m = new THREE.Mesh(b.geometry(), mat); m.castShadow = shadow; m.receiveShadow = shadow; return m; };
@@ -74,7 +85,7 @@ function wheel(rim, { fat = 1.25, spokes = 5, thin = .035, lip = null, disc = 0 
 const both = f => { f(1); f(-1); };
 /* Each body adds paint (b), lights (g), and the parts that turn with the bars: f paint, h lights. */
 const BODIES = {
-  commuter: { bars: [.24, -.14, .4], fork: STEEL, forkR: .03, build(b, g, f, h, C, T) {
+  commuter: { plate: [.62, -.95, .15], bars: [.24, -.14, .4], fork: STEEL, forkR: .03, build(b, g, f, h, C, T) {
     for (let i = 0; i < 4; i++) b.box(0, .52 + i * .06, .2, .32, .02, .3, STEEL, .5);
     b.ball(0, .86, .2, .36, .3, .62, C); b.ball(0, .92, .2, .16, .22, .56, T);
     b.box(0, .84, -.32, .28, .1, .66, DARK, -.04); b.box(0, .77, -.5, .24, .1, .52, C, -.14);
@@ -85,7 +96,7 @@ const BODIES = {
     f.ball(0, .08, .12, .26, .26, .24, C); f.box(0, -.12, .22, .15, .04, .44, C, .15); h.ball(0, .08, .2, .18, .18, .1, 0xfff3c4);
     both(s => { f.rod([s * .3, .24, -.14], [s * .4, .48, -.1], .012, DARK); f.box(s * .42, .5, -.1, .15, .09, .03, DARK); });
   } },
-  street: { bars: [.25, -.1, .4], fork: GOLD, forkR: .036, front: { disc: .23 }, rear: { fat: 1.5, disc: .19 }, build(b, g, f, h, C, T) {
+  street: { plate: [.62, -.97, .3], bars: [.25, -.1, .4], fork: GOLD, forkR: .036, front: { disc: .23 }, rear: { fat: 1.5, disc: .19 }, build(b, g, f, h, C, T) {
     loft(b, [[-.12, [0, .92], [.09, .9], [.11, .78], [.07, .7]], [.1, [0, 1.03], [.12, 1], [.2, .85], [.12, .7]], [.36, [0, 1.01], [.12, .98], [.21, .84], [.12, .7]], [.5, [0, .9], [.08, .88], [.12, .8], [.06, .74]]], C); // muscular tank
     loft(b, [[-.05, [0, .935], [.03, .935], [.03, .9]], [.1, [0, 1.045], [.035, 1.04], [.035, .98]], [.36, [0, 1.025], [.035, 1.02], [.035, .96]], [.5, [0, .915], [.03, .91], [.03, .88]]], T);
     both(s => { b.box(s * .2, .7, .36, .05, .26, .2, C, .5, s * .2); b.box(s * .225, .72, .34, .02, .05, .24, T, .5, s * .2); b.box(s * .13, .66, -.3, .04, .16, .3, DARK, -.3); });
@@ -99,7 +110,7 @@ const BODIES = {
     both(s => h.box(s * .062, .09, .235, .085, .035, .03, 0xfff3c4, 0, s * .5, s * .25)); f.box(0, -.12, .24, .14, .03, .4, C, .15);
     both(s => { f.rod([s * .3, .25, -.1], [s * .38, .42, -.08], .012, DARK); f.box(s * .4, .44, -.08, .13, .06, .03, DARK, 0, 0, s * .2); });
   } },
-  cafe: { bars: [.17, -.08, .36], fork: STEEL, forkR: .036, front: { spokes: 12, thin: .012, disc: .2 }, rear: { fat: 1.45, spokes: 12, thin: .012 }, build(b, g, f, h, C, T) {
+  cafe: { plate: [.66, -.97, .2], bars: [.17, -.08, .36], fork: STEEL, forkR: .036, front: { spokes: 12, thin: .012, disc: .2 }, rear: { fat: 1.45, spokes: 12, thin: .012 }, build(b, g, f, h, C, T) {
     for (let i = 0; i < 6; i++) { b.box(0, .5 + i * .045, .2, .34, .018, .28, STEEL, .35); b.box(0, .52 + i * .04, -.06, .28, .016, .2, STEEL, -.35); } b.cyl(0, .42, 0, .24, .36, .24, STEEL, 0, 0, Math.PI / 2);
     b.ball(0, .87, .14, .34, .29, .8, C); b.box(0, 1.005, .16, .07, .02, .4, T); both(s => { b.ball(s * .13, .86, .06, .1, .17, .4, STEEL); b.ball(s * .155, .89, .2, .06, .09, .22, T); });
     b.box(0, .85, -.32, .25, .07, .42, 0x6a3820, -.02); for (let i = 0; i < 4; i++) b.box(0, .888, -.18 - i * .09, .22, .012, .02, 0x4a2514);
@@ -111,7 +122,7 @@ const BODIES = {
     loft(f, [[-.1, [0, .5], [.08, .47], [.11, .38]], [.1, [0, .42], [.09, .39], [.12, .3]], [.2, [0, .3], [.06, .28], [.07, .24]]], GLASS); f.cyl(0, .08, .29, .21, .05, .21, STEEL, Math.PI / 2); h.cyl(0, .08, .315, .17, .03, .17, 0xfff3c4, Math.PI / 2);
     f.box(0, -.12, .22, .15, .03, .42, C, .15); f.box(0, -.1, .22, .04, .03, .43, T, .15); both(s => { f.cyl(s * .4, .1, -.08, .11, .02, .11, DARK, Math.PI / 2); });
   } },
-  super: { bars: [.11, -.07, .35], fork: GOLD, forkR: .042, front: { spokes: 3, thin: .05, disc: .24 }, rear: { fat: 1.85, spokes: 3, thin: .05, disc: .19 }, build(b, g, f, h, C, T) {
+  super: { plate: [.76, -1.04, .15], bars: [.11, -.07, .35], fork: GOLD, forkR: .042, front: { spokes: 3, thin: .05, disc: .24 }, rear: { fat: 1.85, spokes: 3, thin: .05, disc: .19 }, build(b, g, f, h, C, T) {
     loft(b, [[-.14, [0, .95], [.08, .93], [.1, .8], [.07, .72]], [.08, [0, 1.06], [.12, 1.03], [.19, .87], [.12, .72]], [.3, [0, 1.05], [.12, 1.02], [.18, .87], [.12, .72]], [.42, [0, .98], [.09, .95], [.13, .85], [.09, .74]]], C);
     loft(b, [[-.34, [0, .66], [.13, .62], [.15, .44], [.07, .24]], [0, [0, .78], [.21, .73], [.225, .46], [.1, .17]], [.24, [0, .84], [.235, .78], [.2, .5], [.08, .22]], [.37, [0, .84], [.2, .78], [.12, .6], [.05, .42]]], C); // full side fairing
     loft(b, [[-.36, [0, .3], [.09, .29], [.11, .24], [.05, .17]], [0, [0, .36], [.215, .35], [.17, .25], [.07, .145]], [.26, [0, .4], [.175, .39], [.12, .28], [.05, .19]]], T);
@@ -134,6 +145,9 @@ function makeBike(spec) {
   D.build(b, g, f, h, C, T);
   const steer = pivot(root, 0, .78, .5); root.add(mesh(b, MAT.paint), mesh(g, MAT.glow, false)); steer.add(mesh(f, MAT.paint)); if (!h.empty) steer.add(mesh(h, MAT.glow, false));
   const lip = spec.style === 'super' ? C : null, front = wheel(T, { ...D.front, lip }), rear = wheel(T, { ...D.rear, lip }); front.position.set(0, -.45, .23); steer.add(front); rear.position.set(0, .33, -.66); root.add(rear);
+  const [py, pz, tilt] = D.plate, n = spec.plate ?? Math.max(0, BIKES.findIndex(q => q.style === spec.style)), u = n % 4 / 4, v = 1 - (n >> 2) / 3, holder = pivot(root, 0, py, pz); holder.rotation.x = tilt;
+  holder.add(mesh(new Builder().box(0, 0, 0, .4, .21, .03, DARK), MAT.paint), mesh(new Builder().add(GEO.quad, 0, 0, -.018, .38, .19, 1, 0xffffff, 0, Math.PI, 0, [u, v - 1 / 3, u + .25, v]), MAT.plate, false));
+  if (spec.style === 'super') root.add(mesh(new Builder().rod([0, 1, -.86], [0, py, pz + .02], .02, DARK), MAT.paint));
   return { root, steer, front, rear, dispose() { root.traverse(o => o.geometry && o.geometry.dispose()); } };
 }
 

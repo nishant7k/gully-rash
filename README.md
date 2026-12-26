@@ -21,8 +21,10 @@ Phones get on-screen buttons and accelerate automatically.
 
 To run it locally, open `index.html` in a browser. There is nothing to install or build.
 
-Uses [three.js](https://threejs.org) (MIT) and the Rowdies and Hind fonts (SIL Open Font License). Licence files are in `vendor` and `fonts`.
+Uses [three.js](https://threejs.org) (MIT) and the Rowdies, Hind, Shrikhand, Yatra One and Khand fonts (SIL Open Font License). Licence files are in `vendor` and `fonts`.
 
 Every city can be raced by day or by night: use the Day / Night switch in the menu, or press N.
+
+The menu is styled like a hand-painted 80s-90s Bollywood film poster. Drag the bike to spin it, and read the number plates.
 
 Created by Nishant. [Connect on LinkedIn](https://www.linkedin.com/in/nishant-kumar7/)
