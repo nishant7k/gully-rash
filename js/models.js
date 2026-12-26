@@ -43,43 +43,97 @@ const pivot = (parent, x, y, z) => { const g = new THREE.Group(); g.position.set
 
 /* ---- bikes ---- */
 const BIKES = [
-  { name: 'Bijli 110', price: 0, color: 0xe2231a, trim: 0xffe9b0, vmax: 57, acc: 1, grip: 1.08, tough: 1, bars: [.55, .5, .85, .5] },
-  { name: 'Toofan 150', price: 2500, color: 0x1467d8, trim: 0xffffff, vmax: 60, acc: 1.12, grip: 1.12, tough: 1, bars: [.68, .64, .92, .5] },
-  { name: 'Rani 350', price: 6000, color: 0x1e6b45, trim: 0xe8b83a, vmax: 61, acc: 1.05, grip: .98, tough: 1.55, bars: [.74, .58, .7, 1] },
-  { name: 'Raftaar 400', price: 12000, color: 0xffb400, trim: 0x161616, vmax: 67, acc: 1.35, grip: 1.15, tough: 1.15, bars: [1, 1, .97, .62] }
+  { name: 'Bijli 110', kind: 'Commuter', style: 'commuter', sit: .3, price: 0, color: 0xe2231a, trim: 0xffe9b0, vmax: 57, acc: 1, grip: 1.08, tough: 1, bars: [.55, .5, .85, .5] },
+  { name: 'Toofan 150', kind: 'Street fighter', style: 'street', sit: .39, price: 2500, color: 0x1467d8, trim: 0xffffff, vmax: 60, acc: 1.12, grip: 1.12, tough: 1, bars: [.68, .64, .92, .5] },
+  { name: 'Rani 350', kind: 'Café racer', style: 'cafe', sit: .52, price: 6000, color: 0x1e6b45, trim: 0xe8b83a, vmax: 61, acc: 1.05, grip: .98, tough: 1.55, bars: [.74, .58, .7, 1] },
+  { name: 'Raftaar 400', kind: 'Superbike', style: 'super', sit: .66, price: 12000, color: 0xffb400, trim: 0x161616, vmax: 67, acc: 1.35, grip: 1.15, tough: 1.15, bars: [1, 1, .97, .62] }
 ];
 const DARK = 0x1b1c20, STEEL = 0xb9bec6;
-function wheel(rim) {
+const GLASS = 0x2c3f4c, GOLD = 0xd9a441;
+/* Skins a body panel over cross-sections, front or back first. Each section is [z, [x, y], ...], listing the right half from top to bottom. */
+function loft(b, sections, color) {
+  const rings = sections.map(([z, ...h]) => [...h.map(([x, y]) => [x, y, z]), ...h.slice().reverse().map(([x, y]) => [-x, y, z])]), n = rings[0].length, tri = [];
+  for (let k = 0; k + 1 < rings.length; k++) for (let i = 0; i < n; i++) { const j = (i + 1) % n, A = rings[k], B = rings[k + 1]; tri.push([A[i], B[i], B[j]], [A[i], B[j], A[j]]); }
+  const end = rings[rings.length - 1]; for (let i = 1; i + 1 < n; i++) tri.push([rings[0][0], rings[0][i], rings[0][i + 1]], [end[0], end[i + 1], end[i]]);
+  let vol = 0; for (const [p, q, s] of tri) vol += p[0] * (q[1] * s[2] - q[2] * s[1]) - p[1] * (q[0] * s[2] - q[2] * s[0]) + p[2] * (q[0] * s[1] - q[1] * s[0]);
+  if (vol < 0) for (const t of tri) t.reverse(); // faces must point outwards
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(tri.flat(2), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(tri.length * 6), 2)); g.computeVertexNormals(); g.setIndex([...Array(tri.length * 3).keys()]);
+  return b.add(g, 0, 0, 0, 1, 1, 1, color);
+}
+/* fat: tyre width, spokes: number, lip: coloured rim edge, disc: brake discs */
+function wheel(rim, { fat = 1.25, spokes = 5, thin = .035, lip = null, disc = 0 } = {}) {
   const b = new Builder();
-  b.add(GEO.tyre, 0, 0, 0, 1, 1, 1.25, 0x141416, 0, Math.PI / 2);
-  b.add(GEO.ring, 0, 0, 0, .44, .44, .6, rim, 0, Math.PI / 2);
-  for (let i = 0; i < 5; i++) b.box(0, 0, 0, .03, .44, .035, rim, i / 5 * Math.PI);
+  b.add(GEO.tyre, 0, 0, 0, 1, 1, fat, 0x141416, 0, Math.PI / 2);
+  b.add(GEO.ring, 0, 0, 0, .44, .44, .6 * fat, rim, 0, Math.PI / 2);
+  if (lip != null) for (const x of [-.035, .035]) b.add(GEO.ring, x * fat, 0, 0, .47, .47, .35, lip, 0, Math.PI / 2);
+  for (let i = 0; i < spokes; i++) b.box(0, 0, 0, .03, .44, thin, rim, i / spokes * Math.PI);
+  if (disc) for (const x of [-.06, .06]) b.cyl(x, 0, 0, disc, .012, disc, STEEL, 0, 0, Math.PI / 2);
   b.cyl(0, 0, 0, .12, .16, .12, STEEL, 0, 0, Math.PI / 2);
   return mesh(b, MAT.paint);
 }
+const both = f => { f(1); f(-1); };
+/* Each body adds paint (b), lights (g), and the parts that turn with the bars: f paint, h lights. */
+const BODIES = {
+  commuter: { bars: [.24, -.14, .4], fork: STEEL, forkR: .03, build(b, g, f, h, C, T) {
+    for (let i = 0; i < 4; i++) b.box(0, .52 + i * .06, .2, .32, .02, .3, STEEL, .5);
+    b.ball(0, .86, .2, .36, .3, .62, C); b.ball(0, .92, .2, .16, .22, .56, T);
+    b.box(0, .84, -.32, .28, .1, .66, DARK, -.04); b.box(0, .77, -.5, .24, .1, .52, C, -.14);
+    both(s => b.box(s * .15, .64, -.34, .06, .22, .36, C));
+    b.box(0, .58, -.86, .16, .34, .05, C, .5); b.box(0, .62, -.93, .26, .12, .02, 0xf2f2f2, .15);
+    b.rod([-.17, .36, .2], [-.19, .36, -.3], .04, STEEL); b.rod([-.19, .36, -.3], [-.2, .46, -.86], .07, 0x8d9299, GEO.cyl);
+    b.box(0, .34, 0, .56, .04, .08, DARK); g.box(0, .76, -.86, .2, .07, .05, 0xff2418);
+    f.ball(0, .08, .12, .26, .26, .24, C); f.box(0, -.12, .22, .15, .04, .44, C, .15); h.ball(0, .08, .2, .18, .18, .1, 0xfff3c4);
+    both(s => { f.rod([s * .3, .24, -.14], [s * .4, .48, -.1], .012, DARK); f.box(s * .42, .5, -.1, .15, .09, .03, DARK); });
+  } },
+  street: { bars: [.25, -.1, .4], fork: GOLD, forkR: .036, front: { disc: .23 }, rear: { fat: 1.5, disc: .19 }, build(b, g, f, h, C, T) {
+    loft(b, [[-.12, [0, .92], [.09, .9], [.11, .78], [.07, .7]], [.1, [0, 1.03], [.12, 1], [.2, .85], [.12, .7]], [.36, [0, 1.01], [.12, .98], [.21, .84], [.12, .7]], [.5, [0, .9], [.08, .88], [.12, .8], [.06, .74]]], C); // muscular tank
+    loft(b, [[-.05, [0, .935], [.03, .935], [.03, .9]], [.1, [0, 1.045], [.035, 1.04], [.035, .98]], [.36, [0, 1.025], [.035, 1.02], [.035, .96]], [.5, [0, .915], [.03, .91], [.03, .88]]], T);
+    both(s => { b.box(s * .2, .7, .36, .05, .26, .2, C, .5, s * .2); b.box(s * .225, .72, .34, .02, .05, .24, T, .5, s * .2); b.box(s * .13, .66, -.3, .04, .16, .3, DARK, -.3); });
+    b.box(0, .87, -.24, .26, .08, .34, DARK, -.05);
+    loft(b, [[-.36, [0, .92], [.13, .9], [.13, .82], [.06, .78]], [-.7, [0, 1], [.1, .98], [.1, .9], [.05, .87]], [-.98, [0, 1.02], [.04, 1.01], [.04, .97], [.02, .96]]], C); b.box(0, .965, -.56, .17, .05, .3, DARK, .2);
+    loft(b, [[-.28, [0, .36], [.1, .34], [.12, .28], [.05, .2]], [.16, [0, .42], [.13, .4], [.15, .3], [.06, .2]], [.34, [0, .5], [.08, .48], [.08, .42], [.03, .38]]], C); // belly pan
+    b.box(0, .6, -.95, .2, .12, .02, 0xf2f2f2, .3); b.rod([0, .9, -.8], [0, .62, -.95], .02, DARK); b.box(0, .42, -.08, .54, .035, .07, DARK);
+    b.rod([-.14, .34, .16], [-.18, .34, -.2], .045, STEEL); b.rod([-.18, .34, -.18], [-.21, .5, -.56], .085, 0x2b2d33, GEO.cyl); b.rod([-.21, .5, -.56], [-.213, .515, -.6], .06, STEEL, GEO.cyl);
+    g.box(0, .985, -.98, .15, .03, .03, 0xff2418);
+    loft(f, [[-.02, [0, .32], [.09, .29], [.14, .12], [.07, -.02]], [.14, [0, .24], [.09, .22], [.13, .1], [.07, -.02]], [.26, [0, .1], [.05, .09], [.07, .04], [.04, 0]]], C); f.box(0, .3, .06, .16, .14, .015, GLASS, -.7);
+    both(s => h.box(s * .062, .09, .235, .085, .035, .03, 0xfff3c4, 0, s * .5, s * .25)); f.box(0, -.12, .24, .14, .03, .4, C, .15);
+    both(s => { f.rod([s * .3, .25, -.1], [s * .38, .42, -.08], .012, DARK); f.box(s * .4, .44, -.08, .13, .06, .03, DARK, 0, 0, s * .2); });
+  } },
+  cafe: { bars: [.17, -.08, .36], fork: STEEL, forkR: .036, front: { spokes: 12, thin: .012, disc: .2 }, rear: { fat: 1.45, spokes: 12, thin: .012 }, build(b, g, f, h, C, T) {
+    for (let i = 0; i < 6; i++) { b.box(0, .5 + i * .045, .2, .34, .018, .28, STEEL, .35); b.box(0, .52 + i * .04, -.06, .28, .016, .2, STEEL, -.35); } b.cyl(0, .42, 0, .24, .36, .24, STEEL, 0, 0, Math.PI / 2);
+    b.ball(0, .87, .14, .34, .29, .8, C); b.box(0, 1.005, .16, .07, .02, .4, T); both(s => { b.ball(s * .13, .86, .06, .1, .17, .4, STEEL); b.ball(s * .155, .89, .2, .06, .09, .22, T); });
+    b.box(0, .85, -.32, .25, .07, .42, 0x6a3820, -.02); for (let i = 0; i < 4; i++) b.box(0, .888, -.18 - i * .09, .22, .012, .02, 0x4a2514);
+    loft(b, [[-.48, [0, 1], [.11, .98], [.13, .86], [.09, .79]], [-.72, [0, .99], [.11, .97], [.12, .87], [.07, .81]], [-.94, [0, .9], [.05, .89], [.05, .86], [.03, .84]]], C); b.box(0, 1.0, -.6, .06, .02, .26, T);   // racing hump
+    both(s => { b.cyl(s * .165, .67, -.34, .27, .02, .27, 0xf4efe0, 0, 0, Math.PI / 2); b.cyl(s * .16, .67, -.34, .31, .02, .31, T, 0, 0, Math.PI / 2); // number discs
+      b.rod([s * .13, .52, .3], [s * .19, .32, .12], .035, STEEL); b.rod([s * .19, .32, .12], [s * .2, .32, -.3], .035, STEEL); b.rod([s * .2, .32, -.3], [s * .22, .38, -.95], .065, 0xd5d9df, GEO.cyl); b.rod([s * .22, .38, -.95], [s * .221, .383, -.98], .045, DARK, GEO.cyl); });
+    b.box(0, .4, -.1, .54, .035, .07, DARK); b.box(0, .66, -.95, .2, .11, .02, 0xf2f2f2, .2); g.cyl(0, .87, -.95, .1, .03, .1, 0xff2418, Math.PI / 2);
+    loft(f, [[-.06, [0, .42], [.12, .38], [.2, .16], [.1, -.04]], [.12, [0, .34], [.13, .3], [.2, .12], [.11, -.06]], [.3, [0, .19], [.08, .17], [.11, .07], [.06, -.03]]], C); // half fairing
+    loft(f, [[-.1, [0, .5], [.08, .47], [.11, .38]], [.1, [0, .42], [.09, .39], [.12, .3]], [.2, [0, .3], [.06, .28], [.07, .24]]], GLASS); f.cyl(0, .08, .29, .21, .05, .21, STEEL, Math.PI / 2); h.cyl(0, .08, .315, .17, .03, .17, 0xfff3c4, Math.PI / 2);
+    f.box(0, -.12, .22, .15, .03, .42, C, .15); f.box(0, -.1, .22, .04, .03, .43, T, .15); both(s => { f.cyl(s * .4, .1, -.08, .11, .02, .11, DARK, Math.PI / 2); });
+  } },
+  super: { bars: [.11, -.07, .35], fork: GOLD, forkR: .042, front: { spokes: 3, thin: .05, disc: .24 }, rear: { fat: 1.85, spokes: 3, thin: .05, disc: .19 }, build(b, g, f, h, C, T) {
+    loft(b, [[-.14, [0, .95], [.08, .93], [.1, .8], [.07, .72]], [.08, [0, 1.06], [.12, 1.03], [.19, .87], [.12, .72]], [.3, [0, 1.05], [.12, 1.02], [.18, .87], [.12, .72]], [.42, [0, .98], [.09, .95], [.13, .85], [.09, .74]]], C);
+    loft(b, [[-.34, [0, .66], [.13, .62], [.15, .44], [.07, .24]], [0, [0, .78], [.21, .73], [.225, .46], [.1, .17]], [.24, [0, .84], [.235, .78], [.2, .5], [.08, .22]], [.37, [0, .84], [.2, .78], [.12, .6], [.05, .42]]], C); // full side fairing
+    loft(b, [[-.36, [0, .3], [.09, .29], [.11, .24], [.05, .17]], [0, [0, .36], [.215, .35], [.17, .25], [.07, .145]], [.26, [0, .4], [.175, .39], [.12, .28], [.05, .19]]], T);
+    loft(b, [[.2, [0, .98], [.16, .95], [.24, .78], [.2, .62]], [.52, [0, 1.05], [.15, 1.01], [.245, .85], [.16, .72]], [.8, [0, .96], [.12, .94], [.18, .84], [.09, .75]], [1.02, [0, .83], [.035, .82], [.05, .79], [.02, .77]]], C); // nose
+    loft(b, [[.34, [0, 1.25], [.09, 1.22], [.14, 1.04]], [.56, [0, 1.16], [.1, 1.12], [.14, 1]], [.8, [0, .985], [.07, .97], [.08, .94]]], GLASS);
+    both(s => { b.box(s * .235, .66, .14, .012, .07, .44, T, -.35, s * .06); b.box(s * .235, .56, .06, .012, .03, .4, 0xffffff, -.35, s * .04); b.box(s * .29, .72, .48, .13, .014, .15, DARK, 0, 0, s * -.15); b.box(s * .355, .7, .48, .012, .08, .15, DARK); // stripes and winglets
+      b.box(s * .16, .93, .74, .012, .06, .2, T, .35, s * -.25); g.box(s * .098, .875, .885, .13, .038, .03, 0xeaf6ff, 0, s * .75, s * .3); });
+    b.box(0, .8, .93, .07, .05, .06, 0x0c0c0e, .5);
+    b.box(0, .89, -.24, .24, .07, .3, DARK, .04); loft(b, [[-.34, [0, .96], [.12, .94], [.14, .84], [.07, .78]], [-.66, [0, 1.07], [.1, 1.05], [.11, .95], [.05, .9]], [-1.04, [0, 1.12], [.03, 1.115], [.035, 1.08], [.02, 1.07]]], C); b.box(0, 1.06, -.62, .09, .03, .34, T, .2); // kicked-up tail
+    both(s => { b.box(s * .085, .97, -.8, .03, .05, .22, DARK, .2); b.rod([s * .1, .74, -.36], [s * .1, .88, -.7], .05, STEEL, GEO.cyl); b.rod([s * .1, .86, -.66], [s * .1, .95, -.94], .06, 0x2b2d33, GEO.cyl); b.rod([s * .1, .95, -.94], [s * .1, .955, -.96], .045, GOLD, GEO.cyl); });
+    b.box(0, .67, -.66, .14, .03, .34, DARK, -.05); b.box(0, .44, -.16, .5, .035, .07, DARK); g.box(0, 1.09, -1.04, .13, .025, .03, 0xff2418);
+    f.box(0, -.09, .24, .17, .03, .36, C, .12); both(s => f.box(s * .085, -.16, .24, .015, .14, .26, C, .12));
+  } }
+};
 function makeBike(spec) {
-  const root = new THREE.Group(), C = spec.color, T = spec.trim, b = new Builder();
-  b.box(0, .5, .05, .26, .3, .42, 0x33353b); b.cyl(0, .62, .18, .24, .3, .24, 0x4a4d55, .5);
-  for (let i = 0; i < 4; i++) b.box(0, .52 + i * .06, .2, .32, .02, .3, STEEL, .5);
-  b.ball(0, .86, .2, .36, .3, .62, C); b.ball(0, .92, .2, .16, .22, .56, T);      // tank + stripe
-  b.box(0, .84, -.32, .28, .1, .66, DARK, -.04); b.box(0, .77, -.5, .24, .1, .52, C, -.14);
-  b.box(.15, .64, -.34, .06, .22, .36, C); b.box(-.15, .64, -.34, .06, .22, .36, C);
-  b.box(0, .58, -.86, .16, .34, .05, C, .5);                                       // rear mudguard
-  b.box(0, .62, -.93, .26, .12, .02, 0xf2f2f2, .15);                               // number plate
-  b.rod([.1, .5, .05], [.1, .32, -.66], .035, STEEL); b.rod([-.1, .5, .05], [-.1, .32, -.66], .035, STEEL);
-  b.rod([-.17, .36, .2], [-.19, .36, -.3], .04, STEEL); b.rod([-.19, .36, -.3], [-.2, .46, -.86], .07, 0x8d9299, GEO.cyl);
-  b.box(0, .34, 0, .56, .04, .08, DARK);                                           // foot pegs
-  root.add(mesh(b, MAT.paint));
-  const tail = new Builder().box(0, .76, -.86, .2, .07, .05, 0xff2418); root.add(mesh(tail, MAT.glow, false));
-  const steer = pivot(root, 0, .78, .5), f = new Builder();
-  f.rod([.09, .14, -.04], [.09, -.46, .22], .03, STEEL); f.rod([-.09, .14, -.04], [-.09, -.46, .22], .03, STEEL);
-  f.rod([-.4, .24, -.14], [.4, .24, -.14], .022, DARK); f.box(.36, .24, -.14, .16, .055, .055, 0x111111); f.box(-.36, .24, -.14, .16, .055, .055, 0x111111);
-  f.ball(0, .08, .12, .26, .26, .24, C); f.box(0, -.12, .22, .15, .04, .44, C, .15);
-  f.rod([.3, .24, -.14], [.4, .48, -.1], .012, DARK); f.rod([-.3, .24, -.14], [-.4, .48, -.1], .012, DARK);
-  f.box(.42, .5, -.1, .15, .09, .03, DARK); f.box(-.42, .5, -.1, .15, .09, .03, DARK);
-  steer.add(mesh(f, MAT.paint));
-  steer.add(mesh(new Builder().ball(0, .08, .2, .18, .18, .1, 0xfff3c4), MAT.glow, false));
-  const front = wheel(T), rear = wheel(T); front.position.set(0, -.45, .23); steer.add(front); rear.position.set(0, .33, -.66); root.add(rear);
+  const root = new THREE.Group(), C = spec.color, T = spec.trim, D = BODIES[spec.style || 'commuter'], b = new Builder(), g = new Builder(), f = new Builder(), h = new Builder(), F = STEEL;
+  b.box(0, .5, .05, .26, .3, .42, 0x33353b); b.cyl(0, .62, .18, .24, .3, .24, 0x4a4d55, .5); // engine
+  both(s => b.rod([s * .1, .5, .05], [s * .1, .32, -.66], .035, F));
+  const [by, bz, bx] = D.bars; both(s => { f.rod([s * .1, .14, -.04], [s * .1, -.46, .22], D.forkR, D.fork); f.box(s * (bx - .04), by, bz, .16, .055, .055, 0x111111); }); f.rod([-bx, by, bz], [bx, by, bz], .022, DARK);
+  D.build(b, g, f, h, C, T);
+  const steer = pivot(root, 0, .78, .5); root.add(mesh(b, MAT.paint), mesh(g, MAT.glow, false)); steer.add(mesh(f, MAT.paint)); if (!h.empty) steer.add(mesh(h, MAT.glow, false));
+  const lip = spec.style === 'super' ? C : null, front = wheel(T, { ...D.front, lip }), rear = wheel(T, { ...D.rear, lip }); front.position.set(0, -.45, .23); steer.add(front); rear.position.set(0, .33, -.66); root.add(rear);
   return { root, steer, front, rear, dispose() { root.traverse(o => o.geometry && o.geometry.dispose()); } };
 }
 
@@ -125,10 +179,10 @@ function makeRider(look) {
 function poseRider(r, a) {
   const setArm = (A, side, x, z, e) => { A.sh.rotation.set(x, 0, z * side); A.el.rotation.x = e; };
   const setLeg = (G, side, x, z, k) => { G.th.rotation.set(x, 0, z * side); G.kn.rotation.x = k; };
-  const tuck = a.tuck || 0;
-  r.torso.rotation.set(.3 + tuck * .35, 0, -(a.lean || 0) * .25); r.head.rotation.set(-.24 - tuck * .3, 0, 0);
+  const tuck = a.tuck || 0, sit = r.sit || .3, low = sit - .3; // racier bikes put the rider lower, with the feet further back
+  r.torso.rotation.set(sit + tuck * (.35 - low * .5), 0, -(a.lean || 0) * .25); r.head.rotation.set(-.24 - low * .9 - tuck * .3, 0, 0);
   setArm(r.L, 1, -1.32, .16, -.12); setArm(r.R, -1, -1.32, .16, -.12);
-  setLeg(r.lL, 1, -1.28, .2, 1.5); setLeg(r.lR, -1, -1.28, .2, 1.5);
+  setLeg(r.lL, 1, -1.28, .2, 1.5 + low); setLeg(r.lR, -1, -1.28, .2, 1.5 + low);
   if (a.flail) {
     const t = a.flail; setArm(r.L, 1, Math.sin(t * 13) * 1.5, 1.3, -.6); setArm(r.R, -1, Math.cos(t * 12) * 1.5, 1.3, -.6);
     setLeg(r.lL, 1, -.4 + Math.sin(t * 9) * .7, .35, .7); setLeg(r.lR, -1, -.4 - Math.sin(t * 9) * .7, .35, .7);

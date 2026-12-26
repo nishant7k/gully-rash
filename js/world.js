@@ -26,15 +26,38 @@ class World {
     paintSigns(R); this.sky(R);
     this.marks = R.marks.map(([type, f, side, name]) => ({ type, s: Math.round(f * R.len), side, name, def: LANDMARKS[type] }));
     this.boards = R.boards.map((_, i) => ({ s: R.len * (.05 + i * .163) + 60, uv: 32 + i })).filter(o => !this.onBridge(o.s, 70) && !this.marks.some(m => m.def && m.def.over && Math.abs(m.s - o.s) < 90));
-    for (let s = 420; s < R.len - 200; s += rnd.range(480, 760)) this.ramps.push({ s, x: rnd.pick([-6, -4, -2]) }); // ramps only: speed breakers killed the flow
+    this.pads = [];
+    if (R.free) this.stunts(R, rnd); else
+    for (let s = 420; s < R.len - 200; s += rnd.range(480, 760)) this.ramps.push({ s, x: rnd.pick([-6, -4, -2]), len: 5, h: 1, w: 1.35, k: .13, max: 7.5 }); // ramps only: speed breakers killed the flow
     this.roadMat = this.makeRoad(R);
     const from = -100, to = R.len + 500, total = (to - from) / CHUNK;
     let t0 = performance.now();
     for (let i = 0; i < total; i++) {
+      if (R.free) this.rnd = makeRng(R.seed * 1000 + (i - 1 + R.len / CHUNK) % (R.len / CHUNK)); // blocks one lap apart come out identical
       this.chunk(from + i * CHUNK);
       if (performance.now() - t0 > 30) { progress((i + 1) / total); await new Promise(r => setTimeout(r)); if (!alive()) return false; t0 = performance.now(); }
     }
     progress(1); return true;
+  }
+  /* Lays out ramps and boost pads for free ride, keeping big jumps clear of anything overhead. */
+  stunts(R, rnd) {
+    const wrap = list => list.concat(list.filter(o => o.s < 700).map(o => ({ ...o, s: o.s + R.len })), list.filter(o => o.s > R.len - 200).map(o => ({ ...o, s: o.s - R.len })));
+    this.marks = wrap(this.marks); this.boards = wrap(this.boards);
+    const over = this.marks.filter(m => m.def && m.def.over).concat(this.boards), clear = (a, b) => !over.some(o => o.s > a && o.s < b) && !(R.bridge && b > R.bridge[0] - 10 && a < R.bridge[1] + 10);
+    const plan = ['kick', 'big', 'kick', 'mega', 'kick', 'kick', 'big', 'mega']; let i = 0;
+    for (let s = 300; s < R.len - 80;) {
+      let t = plan[i++ % plan.length]; if (t === 'mega' && !clear(s - 20, s + 280)) t = 'big'; if (t === 'big' && !clear(s - 15, s + 190)) t = 'kick';
+      if (!clear(s - 12, s + 14)) { s += 40; continue; }
+      const x = t === 'mega' ? rnd.range(-1.2, 1.2) : t === 'big' ? rnd.pick([-2, 0, 2]) : rnd.pick([-2.8, 0, 2.8]);
+      this.ramps.push({ s, x, type: t, ...RAMPS[t] }); if (t === 'mega') this.pads.push({ s: s - 75, x }); else if (rnd() < .22) this.pads.push({ s: s - 60, x });
+      s += t === 'mega' ? rnd.range(340, 400) : t === 'big' ? rnd.range(240, 290) : rnd.range(150, 185);
+    }
+  }
+  stunt(b, glow, r) {
+    const M = this.track.matrix(r.s, r.x).multiply(new THREE.Matrix4().makeRotationX(-Math.atan(this.track.at(r.s).g))), L = r.len / 2, { w, h } = r, a = Math.atan(h / r.len), c = { kick: 0xf26b1d, big: 0xe2231a, mega: 0x6a2fd0 }[r.type]; b.at(M); glow.at(M);
+    loft(b, [[-L, [0, .03], [w, .03], [w, 0]], [L, [0, h], [w, h], [w, 0]]], c);
+    const n = Math.round(r.len / 1.6); for (let i = 0; i < n; i++) { const f = (i + .5) / n; for (const o of [-1, 1]) (i % 2 ? b : glow).box(o * w * .42, f * h + .04, (f - .5) * r.len, w * .84, .05, .42, i % 2 ? 0xffffff : 0xffd21f, -a, o * -.45); }
+    for (const o of [-1, 1]) { b.box(o * w, h / 2 + .08, 0, .14, .16, r.len / Math.cos(a), 0xffffff, -a); if (r.type !== 'kick') { b.cyl(o * (w + .35), h / 2 + 1.6, L, .12, h + 3.2, .12, 0xf4f4f0); glow.box(o * (w + .35) + o * .55, h + 2.7, L, 1.1, .8, .06, o > 0 ? 0xffc21a : 0x38c8f5); } }
   }
   makeRoad(R) {
     const rnd = makeRng(5), map = canvasTex(1024, 1024, (g, w, h) => {
@@ -132,16 +155,17 @@ class World {
       b.at(tr.matrix(s, -11.3)); b.cyl(0, 4, 0, .22, 8, .22, 0x8f8a80).box(0, 7.3, 0, 1.6, .12, .12, 0x6a5a48);
       for (const o of [-.6, .6]) { let a = null; for (let i = 0; i <= 5; i++) { const q = tr.at(s + i * 9, -11.3 + o), p = [q.x, q.y + 7.4 - Math.sin(i / 5 * Math.PI) * .8, q.z]; if (a) b.at(null).rod(a, p, .025, 0x222222); a = p; } }
     }
-    if (rnd() < .6 && s0 > 0 && !onB && !this.marks.some(m => s0 + 40 > m.s - 190 && s0 < m.s + 20)) for (let n = 0; n < 3; n++) {
+    if (!R.free && rnd() < .6 && s0 > 0 && !onB && !this.marks.some(m => s0 + 40 > m.s - 190 && s0 < m.s + 20)) for (let n = 0; n < 3; n++) {
       const s = s0 + 20 + n * 7; b.at(tr.matrix(s, 0)); glow.at(b.base);
       for (let i = 0; i <= 24; i++) { const x = -11.5 + i * .96, y = 6.9 - Math.sin(i / 24 * Math.PI) * 1.2; if (R.night) glow.box(x, y - .12, 0, .16, .2, .16, LOUD[(i + n) % 6]); else b.add(GEO.cone, x, y - .25, 0, .62, .55, .04, LOUD[(i + n) % 6], Math.PI); if (i < 24) b.box(x + .48, y, 0, 1, .03, .03, 0x333333); }
     }
     for (const s of this.bumps) if (s >= s0 && s < s1) { for (let i = 0; i < 16; i++) { b.at(tr.matrix(s, -7.5 + i)); b.add(GEO.cyl, 0, 0, 0, .26, 1, 1.5, i % 2 ? 0xffc21a : 0x26262a, 0, 0, Math.PI / 2); } }
-    for (const r of this.ramps) if (r.s >= s0 && r.s < s1) { b.at(tr.matrix(r.s, r.x)); b.box(0, .42, 0, 2.6, .1, 5, 0xc08a4d, -.2); for (const x of [-1.1, 0, 1.1]) b.box(x, .48, 0, .12, .1, 5, 0x8a5a2e, -.2); for (let i = 0; i < 4; i++) b.box(0, .5 + (i - 1.5) * .2, (i - 1.5) * 1.05, 2, .06, .3, i % 2 ? 0xe2231a : 0xffc21a, -.2); b.box(0, .4, 2.3, 2.4, .8, .1, 0x8a5a2e); }
+    for (const r of this.ramps) if (R.free ? (r.s >= s0 && r.s < s1) || (r.s + R.len >= s0 && r.s + R.len < s1) : false) this.stunt(b, glow, r.s >= s0 ? r : { ...r, s: r.s + R.len }); else if (r.s >= s0 && r.s < s1) { b.at(tr.matrix(r.s, r.x)); b.box(0, .42, 0, 2.6, .1, 5, 0xc08a4d, -.2); for (const x of [-1.1, 0, 1.1]) b.box(x, .48, 0, .12, .1, 5, 0x8a5a2e, -.2); for (let i = 0; i < 4; i++) b.box(0, .5 + (i - 1.5) * .2, (i - 1.5) * 1.05, 2, .06, .3, i % 2 ? 0xe2231a : 0xffc21a, -.2); b.box(0, .4, 2.3, 2.4, .8, .1, 0x8a5a2e); }
+    for (const p of this.pads) if (p.s >= s0 && p.s < s1) for (let i = 0; i < 4; i++) { glow.at(tr.matrix(p.s + i * 2.4 - 3.6, p.x).multiply(new THREE.Matrix4().makeRotationX(-Math.atan(tr.at(p.s).g)))); for (const o of [-1, 1]) glow.box(o * 1, .05, 0, 2.2, .03, .7, i % 2 ? 0xffffff : 0x38c8f5, 0, o * .5); } // boost pads
     if (onB) BRIDGES[R.bridge[2]](lm, glow, tr, R.bridge, s0);
     for (const m of this.marks) if (m.def && m.s >= s0 && m.s < s1) { const M = tr.matrix(m.s, m.def.over ? 0 : m.side * m.def.off, 0, m.def.over ? 0 : -m.side * .72); if (m.def.k) M.scale(new THREE.Vector3(m.def.k, m.def.k, m.def.k)); lm.at(M); glow.at(M); sign.at(M); m.def.build(lm, glow, null, sign, M); }
     for (const o of this.boards) if (o.s >= s0 && o.s < s1) { const M = tr.matrix(o.s, 0); b.at(M); sign.at(M); for (const x of [-11.3, 11.3]) b.cyl(x, 4.6, .3, .3, 9.4, .3, 0x8f979c); b.box(0, 9.2, .3, 22.8, .28, .28, 0x8f979c); b.box(-4, 7.6, .2, 8.4, 4.2, .15, 0xf4f4f0); sign.add(GEO.quad, -4, 7.6, .1, 8.1, 3.95, 1, 0xffffff, 0, Math.PI, 0, signUV(o.uv)); }
-    for (const [s, uv] of [[4, 31], [R.len, 30]]) if (s >= s0 && s < s1) this.gate(b, glow, sign, s, uv);
+    for (const [s, uv] of R.free ? [] : [[4, 31], [R.len, 30]]) if (s >= s0 && s < s1) this.gate(b, glow, sign, s, uv);
     if (!lm.empty) add(lm.compact(), R.night ? MAT.flood : MAT.solid, true, true);
     if (!b.empty) add(b.compact(), MAT.solid, true, true);
     if (!glow.empty) add(glow.compact(), MAT.glow, false, false);

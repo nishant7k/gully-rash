@@ -21,17 +21,17 @@ const ROAD = { half: 8, edge: 10.6, lanes: [-6, -2, 2, 6] };
 class Track {
   constructor(route) {
     this.route = route; this.len = route.len; this.step = 2; this.s0 = -160;
-    const n = this.n = Math.ceil((route.len + 760) / 2);
+    const n = this.n = Math.ceil((route.len + (route.free ? 960 : 760)) / 2);
     this.X = new Float32Array(n); this.Y = new Float32Array(n); this.Z = new Float32Array(n);
     this.H = new Float32Array(n); this.K = new Float32Array(n); this.G = new Float32Array(n);
     let x = 0, z = 0;
     for (let i = 0; i < n; i++) {
       const s = this.s0 + i * 2;
-      const env = smooth(40, 260, s) * (1 - smooth(this.len - 60, this.len + 60, s) * .8); // straight start
+      const env = route.free ? 1 : smooth(40, 260, s) * (1 - smooth(this.len - 60, this.len + 60, s) * .8); // straight start
       // Heading is a bounded sum of sines, so the road can never cross itself.
       let h = 0; for (const [a, w, p] of route.bend) h += a * Math.sin(s / w * TAU + p);
       let y = 0; for (const [a, w, p] of route.hill) y += a * (1 + Math.sin(s / w * TAU + p));
-      this.H[i] = h * env; this.Y[i] = y * smooth(20, 300, s);
+      this.H[i] = h * env; this.Y[i] = route.free ? y : y * smooth(20, 300, s);
       if (i) { x += Math.sin(this.H[i]) * 2; z += Math.cos(this.H[i]) * 2; }
       this.X[i] = x; this.Z[i] = z;
     }

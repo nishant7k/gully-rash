@@ -92,6 +92,17 @@ const OTHER_TIME = {
 };
 const atTime = (city, night) => night === city.night ? city : { ...city, ...OTHER_TIME[city.id] };
 
+/* Free ride: the same city as an endless loop. Every bend and hill repeats exactly once per lap, so jumping back a lap cannot be seen.
+   LAP must be a multiple of 600: the 100 m building blocks and the 24 m road texture both have to line up. */
+const LAP = 8400;
+function freeRoute(R) {
+  const loop = (list, k) => list.map(([a, w, p]) => [a * k, LAP / Math.round(LAP / w), p]), B = R.bridge, b0 = B && Math.round(B[0] / R.len * LAP / 100) * 100;
+  return { ...R, free: true, len: LAP, traffic: 4, bend: loop(R.bend, .7), hill: loop(R.hill, 1.25), bridge: B && [b0, b0 + B[1] - B[0], B[2]],
+    marks: R.marks.map(([type, f, side, name]) => [type, LANDMARKS[type] || !B ? f : (b0 + f * R.len - B[0]) / LAP, side, name]) };
+}
+/* Ramps: length, height, half width, lift per unit of speed, and the most lift it gives */
+const RAMPS = { kick: { len: 6, h: 1.1, w: 1.7, k: .13, max: 7.5 }, big: { len: 10, h: 2.2, w: 2.4, k: .19, max: 11.5 }, mega: { len: 16, h: 3.7, w: 3.2, k: .245, max: 15.5 } };
+
 /* What people shout, in speech bubbles */
 const LINES = {
   hit: ['Le beta!', 'Kaisa laga?', 'Aur chahiye?'],
